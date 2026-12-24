@@ -320,7 +320,8 @@ class BookDao extends _DatabaseAccess
           ..remove('is_favorite')
           ..remove('is_downloaded')
           ..remove('content_text')
-          ..remove('content_segments_json');
+          ..remove('content_segments_json')
+          ..remove('text_blocks_json');
         batch.update(
           DbTables.localChapters,
           metadata,
@@ -512,11 +513,13 @@ class BookDao extends _DatabaseAccess
     String chapterId, {
     String? contentText,
     String? contentSegmentsJson,
+    String? textBlocksJson,
     bool? isDownloaded,
   }) async {
     final values = <String, Object?>{
       'content_text': contentText,
       'content_segments_json': contentSegmentsJson,
+      'text_blocks_json': textBlocksJson,
       if (isDownloaded != null) 'is_downloaded': isDownloaded ? 1 : 0,
     }..removeWhere((_, v) => v == null);
     await _db.update(
@@ -525,6 +528,11 @@ class BookDao extends _DatabaseAccess
       where: 'id = ?',
       whereArgs: [chapterId],
     );
+  }
+
+  Future<void> saveTextBlocks(String chapterId, String blocksJson) async {
+    await _db.update(DbTables.localChapters, {'text_blocks_json': blocksJson},
+      where: 'id = ?', whereArgs: [chapterId]);
   }
 
   Future<void> markChapterDownloaded(String chapterId, bool downloaded) async {
@@ -802,6 +810,17 @@ class BookDao extends _DatabaseAccess
       orderBy: 'sort_order ASC, id ASC',
     );
   }
+
+  /// Audio for a book in reading order, without loading chapter text or images.
+  Future<List<Map<String, Object?>>> getBookChapterAudioAssets(String bookId) =>
+      _db.rawQuery('''
+        SELECT a.*, c.title AS chapter_title, c.sort_order AS chapter_order,
+          c.version AS chapter_version
+        FROM ${DbTables.downloadedAssets} a
+        JOIN ${DbTables.localChapters} c ON c.id = a.chapter_id
+        WHERE c.book_id = ? AND c.is_downloaded = 1 AND a.asset_type = 'AUDIO'
+        ORDER BY c.sort_order ASC, c.id ASC, a.sort_order ASC, a.id ASC
+      ''', [bookId]);
 
   Future<void> deleteDownloadedAssets(
     String chapterId, {

@@ -9,6 +9,139 @@ class CopyLocalizationsEn extends CopyLocalizations {
   CopyLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get copyImageNoteType => 'Image notes';
+
+  @override
+  String get copyLocalNote37 => 'Note deleted';
+
+  @override
+  String get copyNotePrivacyExtra0 => 'Note privacy';
+
+  @override
+  String get copyNotePrivacyExtra1 =>
+      'Notes are stored only on this device. Uninstalling or clearing app data can delete them.';
+
+  @override
+  String get copyNotePrivacyExtra2 => 'Discard';
+
+  @override
+  String get copyNotePrivacyExtra3 => 'Text direction';
+
+  @override
+  String get copyNotePrivacyExtra4 => 'No matching notes';
+
+  @override
+  String get copyLocalNote0 => 'Notes';
+
+  @override
+  String get copyLocalNote1 => 'My notes';
+
+  @override
+  String get copyLocalNote2 => 'Add note';
+
+  @override
+  String get copyLocalNote3 => 'Edit note';
+
+  @override
+  String get copyLocalNote4 => 'Delete note';
+
+  @override
+  String get copyLocalNote5 => 'Note text';
+
+  @override
+  String get copyLocalNote6 => 'Save note';
+
+  @override
+  String get copyLocalNote7 => 'Search notes';
+
+  @override
+  String get copyLocalNote8 => 'All books';
+
+  @override
+  String get copyLocalNote9 => 'All note types';
+
+  @override
+  String get copyLocalNote10 => 'PDF notes';
+
+  @override
+  String get copyLocalNote11 => 'Text notes';
+
+  @override
+  String get copyLocalNote12 => 'Chapter notes';
+
+  @override
+  String get copyLocalNote13 => 'Newest first';
+
+  @override
+  String get copyLocalNote14 => 'Oldest first';
+
+  @override
+  String get copyLocalNote15 => 'No notes yet';
+
+  @override
+  String get copyLocalNote16 => 'Notes stay on this device.';
+
+  @override
+  String get copyLocalNote17 => 'Note could not be saved.';
+
+  @override
+  String get copyLocalNote18 => 'Original citation';
+
+  @override
+  String get copyLocalNote19 => 'Location unavailable';
+
+  @override
+  String get copyLocalNote20 => 'Reattach note';
+
+  @override
+  String get copyLocalNote21 => 'Open location';
+
+  @override
+  String get copyLocalNote22 => 'Delete this note?';
+
+  @override
+  String get copyLocalNote23 => 'Discard changes?';
+
+  @override
+  String get copyLocalNote24 => 'Choose a page';
+
+  @override
+  String get copyLocalNote25 => 'Choose a text block';
+
+  @override
+  String get copyLocalNote26 => 'No downloaded text blocks available.';
+
+  @override
+  String get copyLocalNote27 => 'Downloads and storage';
+
+  @override
+  String get copyLocalNote28 => 'Left to right';
+
+  @override
+  String get copyLocalNote29 => 'Right to left';
+
+  @override
+  String get copyLocalNote30 => 'Write a note to start your collection.';
+
+  @override
+  String get copyLocalNote31 => 'Notes could not be loaded.';
+
+  @override
+  String get copyLocalNote32 => 'Chapter note';
+
+  @override
+  String get copyLocalNote33 => 'Choose location';
+
+  @override
+  String get copyLocalNote34 => 'This book is not available offline.';
+
+  @override
+  String get copyLocalNote35 => 'Save';
+
+  @override
+  String get copyLocalNote36 => 'Delete';
+
+  @override
   String get copyChapterPagesUnavailable =>
       'Chapter pages could not be loaded. Check your connection and retry.';
 
@@ -408,7 +541,7 @@ class CopyLocalizationsEn extends CopyLocalizations {
 
   @override
   String get legacySettingsAutoPlayNextSubtitle =>
-      'Continue to the next chapter';
+      'Play the next chapter when this chapter ends';
 
   @override
   String get legacySettingsOfflineModeTitle => 'Offline mode';

@@ -998,7 +998,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   }
 
   Future<void> _persistTextContent(RemoteChapter chapter) async {
-    if (chapter.texts?.isNotEmpty != true) return;
+    if (chapter.texts == null) return;
 
     final contentText = chapter.texts!.map((t) => t.content).join('\n\n');
 
@@ -1021,7 +1021,32 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       chapter.id,
       contentText: contentText,
       contentSegmentsJson: segmentsJson,
+      textBlocksJson: jsonEncode([
+        for (final text in chapter.texts!)
+          TextBlock(id: text.id, content: text.content, version: text.version).toJson(),
+      ]),
     );
+  }
+
+  /// Upgrade legacy cached text only when the server describes the exact
+  /// installed content. A newer edition must go through the normal update.
+  Future<void> refreshLegacyTextBlocks(LocalChapter local) async {
+    if (local.textBlocks?.isNotEmpty == true || !await isOnline()) return;
+    final remote = await _chapterRemoteSource.fetchPages(local.id);
+    final blocks = remote.texts;
+    if (remote.bookId != local.bookId || remote.version != local.version ||
+        blocks == null || blocks.isEmpty || blocks.any((b) => b.id.isEmpty) ||
+        blocks.map((b) => b.content).join('\n\n') != local.contentText) {
+      return;
+    }
+    await _ensureDb();
+    final latest = await _dao!.getChapter(local.id);
+    if (latest == null || latest.version != local.version ||
+        latest.contentText != local.contentText) return;
+    await _dao!.saveTextBlocks(local.id, jsonEncode([
+      for (final block in blocks)
+        TextBlock(id: block.id, content: block.content, version: block.version).toJson(),
+    ]));
   }
 
   Future<Set<String>> _downloadMedia(

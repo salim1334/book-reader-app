@@ -9,6 +9,139 @@ class CopyLocalizationsAr extends CopyLocalizations {
   CopyLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
+  String get copyImageNoteType => 'ملاحظات الصور';
+
+  @override
+  String get copyLocalNote37 => 'تم حذف الملاحظة';
+
+  @override
+  String get copyNotePrivacyExtra0 => 'خصوصية الملاحظات';
+
+  @override
+  String get copyNotePrivacyExtra1 =>
+      'تُحفظ الملاحظات على هذا الجهاز فقط. قد يؤدي إلغاء التثبيت أو مسح بيانات التطبيق إلى حذفها.';
+
+  @override
+  String get copyNotePrivacyExtra2 => 'تجاهل';
+
+  @override
+  String get copyNotePrivacyExtra3 => 'اتجاه النص';
+
+  @override
+  String get copyNotePrivacyExtra4 => 'لا توجد ملاحظات مطابقة';
+
+  @override
+  String get copyLocalNote0 => 'الملاحظات';
+
+  @override
+  String get copyLocalNote1 => 'ملاحظاتي';
+
+  @override
+  String get copyLocalNote2 => 'إضافة ملاحظة';
+
+  @override
+  String get copyLocalNote3 => 'تعديل الملاحظة';
+
+  @override
+  String get copyLocalNote4 => 'حذف الملاحظة';
+
+  @override
+  String get copyLocalNote5 => 'نص الملاحظة';
+
+  @override
+  String get copyLocalNote6 => 'حفظ الملاحظة';
+
+  @override
+  String get copyLocalNote7 => 'البحث في الملاحظات';
+
+  @override
+  String get copyLocalNote8 => 'كل الكتب';
+
+  @override
+  String get copyLocalNote9 => 'كل أنواع الملاحظات';
+
+  @override
+  String get copyLocalNote10 => 'ملاحظات PDF';
+
+  @override
+  String get copyLocalNote11 => 'ملاحظات النص';
+
+  @override
+  String get copyLocalNote12 => 'ملاحظات الفصول';
+
+  @override
+  String get copyLocalNote13 => 'الأحدث أولاً';
+
+  @override
+  String get copyLocalNote14 => 'الأقدم أولاً';
+
+  @override
+  String get copyLocalNote15 => 'لا توجد ملاحظات بعد';
+
+  @override
+  String get copyLocalNote16 => 'تبقى الملاحظات على هذا الجهاز.';
+
+  @override
+  String get copyLocalNote17 => 'تعذر حفظ الملاحظة.';
+
+  @override
+  String get copyLocalNote18 => 'المرجع الأصلي';
+
+  @override
+  String get copyLocalNote19 => 'الموضع غير متاح';
+
+  @override
+  String get copyLocalNote20 => 'إعادة ربط الملاحظة';
+
+  @override
+  String get copyLocalNote21 => 'فتح الموضع';
+
+  @override
+  String get copyLocalNote22 => 'هل تريد حذف هذه الملاحظة؟';
+
+  @override
+  String get copyLocalNote23 => 'هل تريد تجاهل التغييرات؟';
+
+  @override
+  String get copyLocalNote24 => 'اختر صفحة';
+
+  @override
+  String get copyLocalNote25 => 'اختر مقطعاً نصياً';
+
+  @override
+  String get copyLocalNote26 => 'لا توجد مقاطع نصية محمّلة.';
+
+  @override
+  String get copyLocalNote27 => 'التنزيلات والتخزين';
+
+  @override
+  String get copyLocalNote28 => 'من اليسار إلى اليمين';
+
+  @override
+  String get copyLocalNote29 => 'من اليمين إلى اليسار';
+
+  @override
+  String get copyLocalNote30 => 'اكتب ملاحظة لبدء مجموعتك.';
+
+  @override
+  String get copyLocalNote31 => 'تعذر تحميل الملاحظات.';
+
+  @override
+  String get copyLocalNote32 => 'ملاحظة الفصل';
+
+  @override
+  String get copyLocalNote33 => 'اختر الموضع';
+
+  @override
+  String get copyLocalNote34 => 'هذا الكتاب غير متاح دون اتصال.';
+
+  @override
+  String get copyLocalNote35 => 'حفظ';
+
+  @override
+  String get copyLocalNote36 => 'حذف';
+
+  @override
   String get copyChapterPagesUnavailable =>
       'تعذر تحميل صفحات الفصل. تحقق من اتصالك وحاول مرة أخرى.';
 
@@ -405,7 +538,7 @@ class CopyLocalizationsAr extends CopyLocalizations {
 
   @override
   String get legacySettingsAutoPlayNextSubtitle =>
-      'انتقل إلى الفصل التالي تلقائيًا';
+      'تشغيل الفصل التالي عند انتهاء الفصل الحالي';
 
   @override
   String get legacySettingsOfflineModeTitle => 'وضع عدم الاتصال';

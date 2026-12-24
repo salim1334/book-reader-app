@@ -33,7 +33,7 @@ class AudioSettingsSection extends GetView<SettingsController> {
             onTap: () => _showSpeedDialog(context),
           ),
           const Divider(height: 0, indent: 60),
-          // Auto move to next chapter when the next clicks because one chapter has only one audio
+          // Manual skip remains available when automatic continuation is off.
           Obx(
             () => SwitchListTile(
               secondary: Icon(Icons.skip_next_rounded, color: colors.primary),

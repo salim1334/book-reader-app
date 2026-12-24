@@ -46,13 +46,24 @@ class TextReaderController extends GetxController {
     positionMs.value = _chapterReader.initialPositionMs;
 
     final segments = _chapterReader.chapter.contentSegments;
-    final newSegmentCount = segments?.length ?? 0;
+    final blocks = _chapterReader.chapter.textBlocks;
+    final newSegmentCount = blocks?.length ?? segments?.length ?? 0;
     // Keep a long-enough list so the old widget doesn't access a stale shorter
     // list while the chapter change is in flight.
     segmentKeys = List.generate(newSegmentCount, (_) => GlobalKey());
 
     if (scrollController.hasClients) {
       scrollController.jumpTo(0);
+    }
+
+    final blockId = _chapterReader.initialBlockId;
+    final index = blocks?.indexWhere((block) => block.id == blockId) ?? -1;
+    if (index >= 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (isClosed || index >= segmentKeys.length) return;
+        final context = segmentKeys[index].currentContext;
+        if (context != null) Scrollable.ensureVisible(context, alignment: 0);
+      });
     }
 
     update();

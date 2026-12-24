@@ -323,14 +323,16 @@ class BookDetailsController extends GetxController {
     }
   }
 
-  void openChapter(LocalChapter chapter) {
+  Future<void> openChapter(LocalChapter chapter) async {
     if (!chapter.isDownloaded) {
       SnackbarHelper.show(AppTexts.bookDetailsChapterNotDownloaded);
       return;
     }
+    final latest = await _repository.getChapter(chapter.id) ?? chapter;
+    if (book.value == null) return;
     Get.toNamed(
       Routes.chapterReader,
-      arguments: ChapterReaderArgs(book: book.value!, chapter: chapter),
+      arguments: ChapterReaderArgs(book: book.value!, chapter: latest),
     );
   }
 

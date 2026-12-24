@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:book_store/core/logging/app_log.dart';
+import 'package:book_store/features/notes/data/note_reconciler.dart';
+import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/core/models/audio_queue.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
@@ -23,6 +26,7 @@ class ChapterReaderController extends GetxController {
   late LocalChapter chapter;
   late int initialPageIndex;
   late int initialPositionMs;
+  String? initialBlockId;
 
   final chapterTitle = ''.obs;
   final bookType = LocalBookType.text.obs;
@@ -49,6 +53,7 @@ class ChapterReaderController extends GetxController {
     chapter = args.chapter;
     initialPageIndex = args.initialPageIndex;
     initialPositionMs = args.initialPositionMs;
+    initialBlockId = args.initialBlockId;
     chapterTitle.value = chapter.title;
     bookType.value = book.type;
     chapterKey.value = UniqueKey();
@@ -63,13 +68,15 @@ class ChapterReaderController extends GetxController {
         (saved?['chapter_progress_percent'] as num?)?.toDouble() ?? 0.0)
         .clamp(0.0, 1.0).toDouble();
     chapterProgressPercent.value = fraction;
-    if (initialPageIndex == 0 && saved != null) {
+    if (!args.useInitialPage && initialPageIndex == 0 && saved != null) {
       initialPageIndex = (saved['last_page_index'] as num?)?.toInt() ?? 0;
       lastPageIndex.value = initialPageIndex;
     }
-    if (book.type == LocalBookType.text && Get.isRegistered<TextReaderController>()) {
+    if (book.type == LocalBookType.text && initialBlockId == null && Get.isRegistered<TextReaderController>()) {
       Get.find<TextReaderController>().restoreScroll(fraction);
     }
+    _reconcileNotes();
+    _refreshLegacyText();
 
     await loadAudioTracks();
 
@@ -79,6 +86,21 @@ class ChapterReaderController extends GetxController {
       positionMs: initialPositionMs,
       chapterProgressPercent: fraction,
     );
+  }
+
+  void _reconcileNotes() {
+    if (book.type != LocalBookType.text) return;
+    unawaited(Get.find<NoteReconciler>().text(book, chapter).catchError((Object error) {
+      AppLog.error('note_reconciliation_failed', error);
+    }));
+  }
+
+  void _refreshLegacyText() {
+    if (book.type != LocalBookType.text ||
+        chapter.textBlocks?.isNotEmpty == true || !Get.isRegistered<SyncManager>()) return;
+    unawaited(Get.find<SyncManager>().refreshLegacyTextBlocks(chapter).catchError((Object error) {
+      AppLog.error('legacy_text_blocks_refresh_failed', error);
+    }));
   }
 
   Future<void> loadAudioTracks() async {
@@ -191,6 +213,9 @@ class ChapterReaderController extends GetxController {
   /// GetX controller lifetime issues when navigating to the same page.
   Future<void> loadChapter(LocalChapter newChapter) async {
     chapter = newChapter;
+    initialBlockId = null;
+    _reconcileNotes();
+    _refreshLegacyText();
     await loadAudioTracks();
     initialPageIndex = 0;
     initialPositionMs = 0;
@@ -215,6 +240,7 @@ class ChapterReaderController extends GetxController {
 
     chapterTitle.value = newChapter.title;
     bookType.value = book.type;
+    chapterKey.value = UniqueKey();
   }
 
   Future<void> _saveProgress({

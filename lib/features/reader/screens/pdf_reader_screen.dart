@@ -3,6 +3,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:book_store/core/models/audio_queue.dart';
+import 'package:book_store/data/local/models/book_local_models.dart';
+import 'package:book_store/features/notes/data/note_reconciler.dart';
+import 'package:book_store/features/notes/domain/note_anchors.dart';
+import 'package:book_store/features/notes/presentation/note_button.dart';
+import 'package:book_store/features/notes/presentation/notes_scope.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/widgets/design/feature_empty_state.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
@@ -12,6 +17,7 @@ import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:path/path.dart' as p;
 import 'package:pdfx/pdfx.dart';
 
 class PdfReaderArgs {
@@ -51,6 +57,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   List<AudioTrack> _tracks = const [];
   String? _title;
   int? _revision;
+  LocalBook? _book;
   Future<void> _writes = Future<void>.value();
   late int _page = widget.initialPage < 1 ? 1 : widget.initialPage;
   String? _error;
@@ -81,7 +88,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   Future<void> _open() async {
     try {
       final book = await _repository.getBook(widget.bookId);
-      _revision = book?.pdfDownloadVersion ?? book?.version ?? 0;
+      _book = book;
       final path = widget.pdfPath;
       final uri = Uri.tryParse(path);
       late final String localPath;
@@ -101,12 +108,21 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
       } else {
         localPath = path;
       }
+      final installedPath = book?.localPdfPath;
+      _revision = installedPath != null && p.equals(installedPath, localPath)
+          ? book?.pdfDownloadVersion
+          : null;
       final document = await PdfDocument.openFile(localPath);
       if (!mounted) {
         await document.close();
         return;
       }
       _document = document;
+      if (book != null && _revision != null) {
+        unawaited(Get.find<NoteReconciler>().pdf(book.id, _revision).catchError((Object error) {
+          AppLog.error('note_reconciliation_failed', error);
+        }));
+      }
       _page = _page.clamp(1, document.pagesCount).toInt();
       setState(() {
         _controller = PdfControllerPinch(
@@ -223,7 +239,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    return Scaffold(
+    return NotesScope(bookId: widget.bookId, child: Scaffold(
       appBar: AppBar(
         title: Text(
           _title ?? UiCopy.text(context, 'Read PDF'),
@@ -231,6 +247,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (controller != null && _book != null)
+            NoteButton(anchor: pdfNoteAnchor(_book!, _page, _revision)),
           if (controller != null)
             TextButton(
               onPressed: _goToPage,
@@ -265,6 +283,6 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
                 ),
               ],
             ),
-    );
+    ));
   }
 }

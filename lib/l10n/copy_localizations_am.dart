@@ -9,6 +9,139 @@ class CopyLocalizationsAm extends CopyLocalizations {
   CopyLocalizationsAm([String locale = 'am']) : super(locale);
 
   @override
+  String get copyImageNoteType => 'የምስል ማስታወሻዎች';
+
+  @override
+  String get copyLocalNote37 => 'ማስታወሻው ተሰርዟል';
+
+  @override
+  String get copyNotePrivacyExtra0 => 'የማስታወሻ ግላዊነት';
+
+  @override
+  String get copyNotePrivacyExtra1 =>
+      'ማስታወሻዎች በዚህ መሣሪያ ብቻ ይቀመጣሉ። መተግበሪያውን ማራገፍ ወይም ውሂቡን ማጽዳት ሊሰርዛቸው ይችላል።';
+
+  @override
+  String get copyNotePrivacyExtra2 => 'ተው';
+
+  @override
+  String get copyNotePrivacyExtra3 => 'የጽሑፍ አቅጣጫ';
+
+  @override
+  String get copyNotePrivacyExtra4 => 'የሚዛመዱ ማስታወሻዎች የሉም';
+
+  @override
+  String get copyLocalNote0 => 'ማስታወሻዎች';
+
+  @override
+  String get copyLocalNote1 => 'የእኔ ማስታወሻዎች';
+
+  @override
+  String get copyLocalNote2 => 'ማስታወሻ ጨምር';
+
+  @override
+  String get copyLocalNote3 => 'ማስታወሻ አርትዕ';
+
+  @override
+  String get copyLocalNote4 => 'ማስታወሻ ሰርዝ';
+
+  @override
+  String get copyLocalNote5 => 'የማስታወሻ ጽሑፍ';
+
+  @override
+  String get copyLocalNote6 => 'ማስታወሻ አስቀምጥ';
+
+  @override
+  String get copyLocalNote7 => 'ማስታወሻዎችን ፈልግ';
+
+  @override
+  String get copyLocalNote8 => 'ሁሉም መጻሕፍት';
+
+  @override
+  String get copyLocalNote9 => 'ሁሉም የማስታወሻ ዓይነቶች';
+
+  @override
+  String get copyLocalNote10 => 'የPDF ማስታወሻዎች';
+
+  @override
+  String get copyLocalNote11 => 'የጽሑፍ ማስታወሻዎች';
+
+  @override
+  String get copyLocalNote12 => 'የምዕራፍ ማስታወሻዎች';
+
+  @override
+  String get copyLocalNote13 => 'አዲሱ መጀመሪያ';
+
+  @override
+  String get copyLocalNote14 => 'አሮጌው መጀመሪያ';
+
+  @override
+  String get copyLocalNote15 => 'እስካሁን ማስታወሻ የለም';
+
+  @override
+  String get copyLocalNote16 => 'ማስታወሻዎች በዚህ መሣሪያ ብቻ ይቀመጣሉ።';
+
+  @override
+  String get copyLocalNote17 => 'ማስታወሻውን ማስቀመጥ አልተቻለም።';
+
+  @override
+  String get copyLocalNote18 => 'የመጀመሪያ ማጣቀሻ';
+
+  @override
+  String get copyLocalNote19 => 'ቦታው አይገኝም';
+
+  @override
+  String get copyLocalNote20 => 'ማስታወሻውን ከቦታ ጋር አገናኝ';
+
+  @override
+  String get copyLocalNote21 => 'ቦታውን ክፈት';
+
+  @override
+  String get copyLocalNote22 => 'ይህን ማስታወሻ ይሰረዝ?';
+
+  @override
+  String get copyLocalNote23 => 'ለውጦችን ይተዉ?';
+
+  @override
+  String get copyLocalNote24 => 'ገጽ ይምረጡ';
+
+  @override
+  String get copyLocalNote25 => 'የጽሑፍ ክፍል ይምረጡ';
+
+  @override
+  String get copyLocalNote26 => 'የወረዱ የጽሑፍ ክፍሎች የሉም።';
+
+  @override
+  String get copyLocalNote27 => 'ውርዶች እና ማከማቻ';
+
+  @override
+  String get copyLocalNote28 => 'ከግራ ወደ ቀኝ';
+
+  @override
+  String get copyLocalNote29 => 'ከቀኝ ወደ ግራ';
+
+  @override
+  String get copyLocalNote30 => 'ስብስብዎን ለመጀመር ማስታወሻ ይጻፉ።';
+
+  @override
+  String get copyLocalNote31 => 'ማስታወሻዎችን መጫን አልተቻለም።';
+
+  @override
+  String get copyLocalNote32 => 'የምዕራፍ ማስታወሻ';
+
+  @override
+  String get copyLocalNote33 => 'ቦታ ይምረጡ';
+
+  @override
+  String get copyLocalNote34 => 'ይህ መጽሐፍ ያለ በይነመረብ አይገኝም።';
+
+  @override
+  String get copyLocalNote35 => 'አስቀምጥ';
+
+  @override
+  String get copyLocalNote36 => 'ሰርዝ';
+
+  @override
   String get copyChapterPagesUnavailable =>
       'የምዕራፉን ገጾች መጫን አልተቻለም። ግንኙነትዎን ያረጋግጡና እንደገና ይሞክሩ።';
 
@@ -398,11 +531,10 @@ class CopyLocalizationsAm extends CopyLocalizations {
   String get legacySettingsAudioPlayerSpeedTitle => 'Playback speed';
 
   @override
-  String get legacySettingsAutoPlayNextTitle => 'Play next automatically';
+  String get legacySettingsAutoPlayNextTitle => 'ቀጣዩን በራሱ አጫውት';
 
   @override
-  String get legacySettingsAutoPlayNextSubtitle =>
-      'Continue to the next chapter';
+  String get legacySettingsAutoPlayNextSubtitle => 'ይህ ምዕራፍ ሲያልቅ ቀጣዩን አጫውት';
 
   @override
   String get legacySettingsOfflineModeTitle => 'Offline mode';

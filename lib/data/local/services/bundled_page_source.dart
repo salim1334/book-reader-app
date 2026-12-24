@@ -14,6 +14,20 @@ class BundledPageSource {
     required String chapterId,
     required int chapterVersion,
     bool allowOlderVersion = false,
+  }) async =>
+      (await pagesWithVersion(
+        bookId: bookId,
+        chapterId: chapterId,
+        chapterVersion: chapterVersion,
+        allowOlderVersion: allowOlderVersion,
+      ))?.paths ??
+      const [];
+
+  Future<({List<String> paths, int version})?> pagesWithVersion({
+    required String bookId,
+    required String chapterId,
+    required int chapterVersion,
+    bool allowOlderVersion = false,
   }) async {
     final books = await (_books ??= _loadBooks());
     for (final book in books.whereType<Map<String, dynamic>>()) {
@@ -41,15 +55,16 @@ class BundledPageSource {
                   (b['orderIndex'] as num?) ?? 0,
                 ),
               );
-        return [
+        final paths = [
           for (final page in pages)
             if ((page['imagePath'] ?? page['imageAsset']) case final String path
                 when path.startsWith('assets/data/bundled_books/'))
               path,
         ];
+        return (paths: paths, version: version);
       }
     }
-    return const [];
+    return null;
   }
 
   Future<List<dynamic>> _loadBooks() async {

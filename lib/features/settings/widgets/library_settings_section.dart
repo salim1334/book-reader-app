@@ -66,11 +66,7 @@ class LibrarySettingsSection extends GetView<SettingsController> {
           ListTile(
             leading: Icon(Icons.storage_rounded, color: colors.primary),
             title: Text(
-              UiCopy.legacy(
-                context,
-                'settingsStorageTitle',
-                AppTexts.settingsStorageTitle,
-              ),
+              UiCopy.text(context, 'Downloads and storage'),
             ),
             subtitle: Text(
               UiCopy.legacy(

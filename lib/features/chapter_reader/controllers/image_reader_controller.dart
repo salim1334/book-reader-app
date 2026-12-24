@@ -2,26 +2,25 @@ import 'dart:async';
 
 import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
-import 'package:book_store/data/local/services/bundled_page_source.dart';
-import 'package:book_store/data/local/services/local_image_page_resolver.dart';
+import 'package:book_store/data/local/services/image_page_source.dart';
+import 'package:book_store/features/notes/data/note_reconciler.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/chapter_reader_controller.dart';
 import 'package:book_store/features/chapter_reader/models/page_photo.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:photo_view/photo_view.dart';
 
 class ImageMedia {
-  const ImageMedia({required this.images});
+  const ImageMedia({required this.images, this.revision});
   final List<String> images;
+  final int? revision;
 }
 
 class ImageReaderController extends GetxController {
   final BookRepository _repository = Get.find<BookRepository>();
-  final BundledPageSource _bundledPages = BundledPageSource();
-  final LocalImagePageResolver _pageResolver = LocalImagePageResolver();
+  late final _pageSource = ImagePageSource(_repository);
 
   late final ChapterReaderController _chapterReader =
       Get.find<ChapterReaderController>();
@@ -147,6 +146,21 @@ class ImageReaderController extends GetxController {
 
     isLoading.value = false;
 
+    if (loadedMedia.images.isNotEmpty && Get.isRegistered<NoteReconciler>()) {
+      unawaited(
+        Get.find<NoteReconciler>()
+            .images(
+              _chapterReader.book,
+              _chapterReader.chapter,
+              loadedMedia.images,
+              loadedMedia.revision,
+            )
+            .catchError((Object error) {
+              AppLog.error('image_note_reconciliation_failed', error);
+            }),
+      );
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) => _reportProgress());
   }
 
@@ -188,54 +202,10 @@ class ImageReaderController extends GetxController {
 
   Future<ImageMedia> _loadMedia(String chapterId, int generation) async {
     final chapter = _chapterReader.chapter;
-    final bookId = chapter.bookId.isNotEmpty
-        ? chapter.bookId
-        : _chapterReader.book.id;
-
-    Future<List<String>> bundledPages({bool allowOlderVersion = false}) async {
-      try {
-        return await _bundledPages.pagesFor(
-          bookId: bookId,
-          chapterId: chapterId,
-          chapterVersion: chapter.version,
-          allowOlderVersion: allowOlderVersion,
-        );
-      } catch (error) {
-        AppLog.error('bundled_pages_unavailable', error);
-        return const [];
-      }
+    var local = await _pageSource.load(chapter);
+    if (local.complete || generation != _loadGeneration) {
+      return ImageMedia(images: local.paths, revision: local.revision);
     }
-
-    ImageMedia result(List<String> paths, String source) {
-      if (kDebugMode) {
-        debugPrint(
-          'ImageReader book=$bookId chapter=$chapterId '
-          'version=${chapter.version} source=$source pages=${paths.length}'
-          '${source == 'bundle' && paths.isNotEmpty ? ' first=${paths.first}' : ''}',
-        );
-      }
-      return ImageMedia(images: paths);
-    }
-
-    // Resolve packaged keys before touching SQLite or the network.
-    final packaged = await bundledPages();
-    if (packaged.isNotEmpty) return result(packaged, 'bundle');
-    if (generation != _loadGeneration) return const ImageMedia(images: []);
-
-    var local = (paths: <String>[], complete: false);
-    try {
-      local = await _pageResolver.resolve(
-        await _repository.getChapterAssets(chapterId, assetType: 'IMAGE'),
-      );
-    } catch (error) {
-      AppLog.error('image_pages_database_failed', error);
-    }
-    if (local.complete) return result(local.paths, 'sqlite');
-
-    // A catalog update may have advanced the chapter version before its
-    // replacement pages were downloaded. Keep the packaged edition usable.
-    final olderPackaged = await bundledPages(allowOlderVersion: true);
-    if (olderPackaged.isNotEmpty) return result(olderPackaged, 'bundle');
 
     if (generation == _loadGeneration && Get.isRegistered<SyncManager>()) {
       try {
@@ -245,15 +215,14 @@ class ImageReaderController extends GetxController {
           if (generation != _loadGeneration) {
             return const ImageMedia(images: []);
           }
-          local = await _pageResolver.resolve(
-            await _repository.getChapterAssets(chapterId, assetType: 'IMAGE'),
-          );
+          final latest = await _repository.getChapter(chapterId);
+          local = await _pageSource.load(latest ?? chapter);
         }
       } catch (error) {
         AppLog.error('image_pages_recovery_failed', error);
       }
     }
-    return result(local.paths, local.paths.isEmpty ? 'unavailable' : 'partial');
+    return ImageMedia(images: local.paths, revision: local.revision);
   }
 
   void nextPage() {

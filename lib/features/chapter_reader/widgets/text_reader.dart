@@ -2,6 +2,8 @@ import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/text_reader_controller.dart';
+import 'package:book_store/features/notes/domain/note_anchors.dart';
+import 'package:book_store/features/notes/presentation/note_button.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -30,13 +32,15 @@ class TextReader extends GetView<TextReaderController> {
       final items = _buildItems(
         context: context,
         segments: segments,
+        blocks: controller.chapterReader.chapter.textBlocks,
         contentText: contentText,
         baseStyle: scaledStyle,
         scale: scale,
         segmentKeys: controller.segmentKeys,
       );
 
-      final isSegmented = segments != null && segments.isNotEmpty;
+      final isSegmented = (segments != null && segments.isNotEmpty) ||
+          controller.chapterReader.initialBlockId != null;
 
       // Dynamic padding only
       // final contentPadding = immersive || isLandscape
@@ -112,6 +116,7 @@ class TextReader extends GetView<TextReaderController> {
   List<Widget> _buildItems({
     required BuildContext context,
     required List<TextSegment>? segments,
+    required List<TextBlock>? blocks,
     required String? contentText,
     required TextStyle? baseStyle,
     required double scale,
@@ -122,7 +127,9 @@ class TextReader extends GetView<TextReaderController> {
     // Build a list of page contents. Each audio segment is a page; otherwise
     // split the full contentText on double newlines to recover pages.
     final List<String> pages;
-    if (segments != null && segments.isNotEmpty) {
+    if (blocks != null && blocks.isNotEmpty) {
+      pages = blocks.map((b) => b.content).toList();
+    } else if (segments != null && segments.isNotEmpty) {
       pages = segments.map((s) => s.content).toList();
     } else {
       final normalized = (contentText ?? '').replaceAll('\r\n', '\n');
@@ -137,6 +144,7 @@ class TextReader extends GetView<TextReaderController> {
     for (var i = 0; i < pages.length; i++) {
       items.add(
         _buildPageBlock(
+          block: blocks != null && i < blocks.length ? blocks[i] : null,
           content: pages[i],
           isLast: i == pages.length - 1,
           baseStyle: baseStyle,
@@ -150,6 +158,7 @@ class TextReader extends GetView<TextReaderController> {
   }
 
   Widget _buildPageBlock({
+    required TextBlock? block,
     required String content,
     required bool isLast,
     required TextStyle? baseStyle,
@@ -178,13 +187,24 @@ class TextReader extends GetView<TextReaderController> {
       children.add(const Divider(height: 24, thickness: 1));
     }
 
+    final contentWidget = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
     return Container(
       key: key,
       width: double.infinity,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
-      ),
+      child: block == null || block.id.isEmpty
+          ? contentWidget
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: contentWidget),
+                NoteButton(compact: true, anchor: textNoteAnchor(
+                  controller.chapterReader.book, controller.chapterReader.chapter, block,
+                )),
+              ],
+            ),
     );
   }
 

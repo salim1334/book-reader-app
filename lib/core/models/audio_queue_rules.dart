@@ -4,6 +4,12 @@ import 'audio_queue.dart';
 
 /// Pure queue operations keep the playing track selected when order changes.
 abstract final class AudioQueueRules {
+  static bool crossesChapter(AudioTrack from, AudioTrack to) {
+    final first = from.metadata['chapterId'];
+    final second = to.metadata['chapterId'];
+    return first != null && second != null && first != second;
+  }
+
   static AudioQueue reorder(AudioQueue queue, int from, int to) {
     if (!_validIndex(queue, from) ||
         !_validIndex(queue, to) ||

@@ -18,6 +18,10 @@ class DatabaseSchema {
   }
 
   Future<void> _migrateToVersion(Database db, int version) async {
+    if (version == 18) {
+      await _addColumnIfMissing(db, DbTables.localChapters, 'text_blocks_json', 'TEXT');
+      return;
+    }
     if (version == 17) {
       // Preserve the installed PDF position under its revision.
       await db.execute(
@@ -381,6 +385,7 @@ class DatabaseSchema {
         sort_order INTEGER NOT NULL,
         content_text TEXT, -- Populated if book_type is 'TEXT' and downloaded
         content_segments_json TEXT, -- Optional karaoke timing segments
+        text_blocks_json TEXT, -- Stable IDs for all formatted text blocks
         version INTEGER NOT NULL,
         is_downloaded INTEGER NOT NULL DEFAULT 0,
         is_favorite INTEGER NOT NULL DEFAULT 0,

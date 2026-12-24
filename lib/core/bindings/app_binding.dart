@@ -9,12 +9,18 @@ import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/favorites/controllers/favorites_controller.dart';
+import 'package:book_store/features/notes/data/note_database.dart';
+import 'package:book_store/features/notes/data/notes_repository.dart';
+import 'package:book_store/features/notes/data/note_reconciler.dart';
+import 'package:book_store/features/notes/data/note_content_updates.dart';
 import 'package:get/get.dart';
 
 abstract final class AppBinding {
   /// Synchronous registrations the app shell needs before the first frame.
   /// Register dependencies needed before the first frame.
   static void preInit() {
+    final notes = Get.put(NotesRepository(NoteDatabase()), permanent: true);
+    Get.put(NoteReconciler(notes), permanent: true);
     Get.put(SettingsRepository(), permanent: true);
     Get.put(BookRemoteSource(), permanent: true);
     Get.put(ChapterRemoteSource(), permanent: true);
@@ -40,6 +46,8 @@ abstract final class AppBinding {
       () async => SyncManager.init(),
       permanent: true,
     );
+    Get.put(NoteContentUpdates(Get.find<SyncManager>(), Get.find<BookRepository>(),
+      Get.find<NotesRepository>(), Get.find<NoteReconciler>()), permanent: true);
     Get.put(CatalogService(Get.find<BookRepository>(), Get.find<SyncManager>(),
         Get.find<SettingsRepository>()), permanent: true);
   }

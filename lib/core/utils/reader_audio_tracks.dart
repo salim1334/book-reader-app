@@ -32,6 +32,33 @@ List<AudioTrack> chapterAudioTracks(
   }).toList();
 }
 
+/// Build one ordered queue for the downloaded chapters of a non-PDF book.
+List<AudioTrack> bookChapterAudioTracks(
+  List<Map<String, Object?>> rows,
+  LocalBook book,
+) {
+  final grouped = <String, List<Map<String, Object?>>>{};
+  for (final row in rows) {
+    final id = row['chapter_id'] as String?;
+    if (id != null) (grouped[id] ??= []).add(row);
+  }
+  return [
+    for (final entry in grouped.entries)
+      ...chapterAudioTracks(
+        entry.value,
+        book,
+        LocalChapter(
+          id: entry.key,
+          bookId: book.id,
+          title: entry.value.first['chapter_title'] as String? ?? '',
+          sortOrder: (entry.value.first['chapter_order'] as num?)?.toInt() ?? 0,
+          version: (entry.value.first['chapter_version'] as num?)?.toInt() ?? 0,
+          isDownloaded: true,
+        ),
+      ),
+  ];
+}
+
 List<AudioTrack> pdfAudioTracks(
   List<LocalPdfAudioPart> parts,
   LocalBook? book,

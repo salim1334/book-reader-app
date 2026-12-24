@@ -2,6 +2,7 @@ import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/features/main_navigation/controllers/main_navigation_controller.dart';
+import 'package:book_store/features/main_navigation/models/main_navigation.dart';
 import 'package:book_store/routes/app_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -100,9 +101,9 @@ class DownloadsEmptyState extends StatelessWidget {
             onPressed: () {
               if (Get.currentRoute == Routes.main &&
                   Get.isRegistered<MainNavigationController>()) {
-                Get.find<MainNavigationController>().changeTab(1);
+                Get.find<MainNavigationController>().changeTab(MainTab.library);
               } else {
-                Get.offAllNamed(Routes.main, arguments: 1);
+                Get.offAllNamed(Routes.main, arguments: MainTab.library);
               }
             },
             icon: const Icon(Icons.local_library_outlined),

@@ -100,6 +100,270 @@ abstract class CopyLocalizations {
     Locale('en'),
   ];
 
+  /// No description provided for @copyImageNoteType.
+  ///
+  /// In en, this message translates to:
+  /// **'Image notes'**
+  String get copyImageNoteType;
+
+  /// No description provided for @copyLocalNote37.
+  ///
+  /// In en, this message translates to:
+  /// **'Note deleted'**
+  String get copyLocalNote37;
+
+  /// No description provided for @copyNotePrivacyExtra0.
+  ///
+  /// In en, this message translates to:
+  /// **'Note privacy'**
+  String get copyNotePrivacyExtra0;
+
+  /// No description provided for @copyNotePrivacyExtra1.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes are stored only on this device. Uninstalling or clearing app data can delete them.'**
+  String get copyNotePrivacyExtra1;
+
+  /// No description provided for @copyNotePrivacyExtra2.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get copyNotePrivacyExtra2;
+
+  /// No description provided for @copyNotePrivacyExtra3.
+  ///
+  /// In en, this message translates to:
+  /// **'Text direction'**
+  String get copyNotePrivacyExtra3;
+
+  /// No description provided for @copyNotePrivacyExtra4.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching notes'**
+  String get copyNotePrivacyExtra4;
+
+  /// No description provided for @copyLocalNote0.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get copyLocalNote0;
+
+  /// No description provided for @copyLocalNote1.
+  ///
+  /// In en, this message translates to:
+  /// **'My notes'**
+  String get copyLocalNote1;
+
+  /// No description provided for @copyLocalNote2.
+  ///
+  /// In en, this message translates to:
+  /// **'Add note'**
+  String get copyLocalNote2;
+
+  /// No description provided for @copyLocalNote3.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit note'**
+  String get copyLocalNote3;
+
+  /// No description provided for @copyLocalNote4.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete note'**
+  String get copyLocalNote4;
+
+  /// No description provided for @copyLocalNote5.
+  ///
+  /// In en, this message translates to:
+  /// **'Note text'**
+  String get copyLocalNote5;
+
+  /// No description provided for @copyLocalNote6.
+  ///
+  /// In en, this message translates to:
+  /// **'Save note'**
+  String get copyLocalNote6;
+
+  /// No description provided for @copyLocalNote7.
+  ///
+  /// In en, this message translates to:
+  /// **'Search notes'**
+  String get copyLocalNote7;
+
+  /// No description provided for @copyLocalNote8.
+  ///
+  /// In en, this message translates to:
+  /// **'All books'**
+  String get copyLocalNote8;
+
+  /// No description provided for @copyLocalNote9.
+  ///
+  /// In en, this message translates to:
+  /// **'All note types'**
+  String get copyLocalNote9;
+
+  /// No description provided for @copyLocalNote10.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF notes'**
+  String get copyLocalNote10;
+
+  /// No description provided for @copyLocalNote11.
+  ///
+  /// In en, this message translates to:
+  /// **'Text notes'**
+  String get copyLocalNote11;
+
+  /// No description provided for @copyLocalNote12.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter notes'**
+  String get copyLocalNote12;
+
+  /// No description provided for @copyLocalNote13.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest first'**
+  String get copyLocalNote13;
+
+  /// No description provided for @copyLocalNote14.
+  ///
+  /// In en, this message translates to:
+  /// **'Oldest first'**
+  String get copyLocalNote14;
+
+  /// No description provided for @copyLocalNote15.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes yet'**
+  String get copyLocalNote15;
+
+  /// No description provided for @copyLocalNote16.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes stay on this device.'**
+  String get copyLocalNote16;
+
+  /// No description provided for @copyLocalNote17.
+  ///
+  /// In en, this message translates to:
+  /// **'Note could not be saved.'**
+  String get copyLocalNote17;
+
+  /// No description provided for @copyLocalNote18.
+  ///
+  /// In en, this message translates to:
+  /// **'Original citation'**
+  String get copyLocalNote18;
+
+  /// No description provided for @copyLocalNote19.
+  ///
+  /// In en, this message translates to:
+  /// **'Location unavailable'**
+  String get copyLocalNote19;
+
+  /// No description provided for @copyLocalNote20.
+  ///
+  /// In en, this message translates to:
+  /// **'Reattach note'**
+  String get copyLocalNote20;
+
+  /// No description provided for @copyLocalNote21.
+  ///
+  /// In en, this message translates to:
+  /// **'Open location'**
+  String get copyLocalNote21;
+
+  /// No description provided for @copyLocalNote22.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this note?'**
+  String get copyLocalNote22;
+
+  /// No description provided for @copyLocalNote23.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard changes?'**
+  String get copyLocalNote23;
+
+  /// No description provided for @copyLocalNote24.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a page'**
+  String get copyLocalNote24;
+
+  /// No description provided for @copyLocalNote25.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a text block'**
+  String get copyLocalNote25;
+
+  /// No description provided for @copyLocalNote26.
+  ///
+  /// In en, this message translates to:
+  /// **'No downloaded text blocks available.'**
+  String get copyLocalNote26;
+
+  /// No description provided for @copyLocalNote27.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads and storage'**
+  String get copyLocalNote27;
+
+  /// No description provided for @copyLocalNote28.
+  ///
+  /// In en, this message translates to:
+  /// **'Left to right'**
+  String get copyLocalNote28;
+
+  /// No description provided for @copyLocalNote29.
+  ///
+  /// In en, this message translates to:
+  /// **'Right to left'**
+  String get copyLocalNote29;
+
+  /// No description provided for @copyLocalNote30.
+  ///
+  /// In en, this message translates to:
+  /// **'Write a note to start your collection.'**
+  String get copyLocalNote30;
+
+  /// No description provided for @copyLocalNote31.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes could not be loaded.'**
+  String get copyLocalNote31;
+
+  /// No description provided for @copyLocalNote32.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter note'**
+  String get copyLocalNote32;
+
+  /// No description provided for @copyLocalNote33.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose location'**
+  String get copyLocalNote33;
+
+  /// No description provided for @copyLocalNote34.
+  ///
+  /// In en, this message translates to:
+  /// **'This book is not available offline.'**
+  String get copyLocalNote34;
+
+  /// No description provided for @copyLocalNote35.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get copyLocalNote35;
+
+  /// No description provided for @copyLocalNote36.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get copyLocalNote36;
+
   /// No description provided for @copyChapterPagesUnavailable.
   ///
   /// In en, this message translates to:
@@ -866,7 +1130,7 @@ abstract class CopyLocalizations {
   /// No description provided for @legacySettingsAutoPlayNextSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Continue to the next chapter'**
+  /// **'Play the next chapter when this chapter ends'**
   String get legacySettingsAutoPlayNextSubtitle;
 
   /// No description provided for @legacySettingsOfflineModeTitle.

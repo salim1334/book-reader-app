@@ -191,6 +191,9 @@ class BookRepository extends GetxService {
     String? assetType,
   }) => _dao.getDownloadedAssets(chapterId, assetType: assetType);
 
+  Future<List<Map<String, Object?>>> getBookChapterAudioAssets(String bookId) =>
+      _dao.getBookChapterAudioAssets(bookId);
+
   Future<bool> isBookFavorite(String bookId) => _dao.isBookFavorite(bookId);
 
   Future<void> setBookFavorite(String bookId, bool favorite) async {

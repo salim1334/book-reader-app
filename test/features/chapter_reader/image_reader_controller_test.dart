@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:book_store/core/services/audio_player_service.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
@@ -41,8 +43,20 @@ void main() {
   late FakeAudioPlayerService audio;
   late SettingsRepository settings;
   late MockReadingProgressService progressService;
+  late Directory imageDirectory;
+  late String firstImage;
+  late String secondImage;
 
   setUp(() async {
+    imageDirectory = await Directory.systemTemp.createTemp('reader-images-');
+    final normalized = imageDirectory.path.replaceAll(
+      Platform.pathSeparator,
+      '/',
+    );
+    firstImage = '$normalized/img1.jpg';
+    secondImage = '$normalized/img2.jpg';
+    await File(firstImage).writeAsBytes([1]);
+    await File(secondImage).writeAsBytes([2]);
     resetGetX();
     repository = MockBookRepository();
     audio = FakeAudioPlayerService();
@@ -92,6 +106,10 @@ void main() {
     Get.put<ReadingProgressService>(progressService, permanent: true);
   });
 
+  tearDown(() async {
+    await imageDirectory.delete(recursive: true);
+  });
+
   group('ImageReaderController', () {
     test('reload loads image media and initializes page controller', () async {
       const book = LocalBook(
@@ -112,8 +130,8 @@ void main() {
         () => repository.getChapterAssets('c1', assetType: 'IMAGE'),
       ).thenAnswer(
         (_) async => [
-          {'file_path': '/img1.jpg', 'sort_order': 0},
-          {'file_path': '/img2.jpg', 'sort_order': 1},
+          {'file_path': firstImage, 'sort_order': 0},
+          {'file_path': secondImage, 'sort_order': 1},
         ],
       );
       when(
@@ -132,7 +150,7 @@ void main() {
 
       expect(controller.imageCount.value, 2);
       expect(controller.currentPageIndex.value, 1);
-      expect(controller.media.value?.images, ['/img1.jpg', '/img2.jpg']);
+      expect(controller.media.value?.images, [firstImage, secondImage]);
       expect(controller.isLoading.value, false);
     });
 
@@ -155,8 +173,8 @@ void main() {
         () => repository.getChapterAssets('c1', assetType: 'IMAGE'),
       ).thenAnswer(
         (_) async => [
-          {'file_path': '/img1.jpg', 'sort_order': 0},
-          {'file_path': '/img2.jpg', 'sort_order': 1},
+          {'file_path': firstImage, 'sort_order': 0},
+          {'file_path': secondImage, 'sort_order': 1},
         ],
       );
       when(

@@ -9,7 +9,9 @@ import 'package:book_store/core/models/audio_queue.dart';
 import 'package:book_store/core/models/audio_queue_rules.dart';
 import 'package:book_store/core/services/playback_handler.dart';
 import 'package:book_store/core/services/playback_store.dart';
+import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
+import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:just_audio/just_audio.dart';
@@ -91,7 +93,9 @@ class AudioController extends GetxController with WidgetsBindingObserver {
         isPlaying.value =
             state.playing && state.processingState != ProcessingState.completed;
         _publish();
-        if (state.processingState == ProcessingState.completed && !_switching) {
+        if (state.playing &&
+            state.processingState == ProcessingState.completed &&
+            !_switching) {
           unawaited(_run(_onCompleted));
         }
       }),
@@ -145,7 +149,7 @@ class AudioController extends GetxController with WidgetsBindingObserver {
     try {
       final session = await _store.load();
       if (session == null) return;
-      final saved = session.queue;
+      var saved = session.queue;
       if (saved.tracks.isEmpty ||
           saved.currentIndex < 0 ||
           saved.currentIndex >= saved.tracks.length) {
@@ -155,9 +159,40 @@ class AudioController extends GetxController with WidgetsBindingObserver {
       if (track.localPath != null && !await File(track.localPath!).exists()) {
         return;
       }
+      // Older sessions contained only the current chapter. Expand those
+      // queues so the system controls can navigate the rest of the book.
+      final bookId = track.metadata['bookId'] as String?;
+      final chapterId = track.metadata['chapterId'] as String?;
+      if (bookId != null &&
+          chapterId != null &&
+          saved.tracks.every(
+            (t) =>
+                t.metadata['bookId'] == bookId &&
+                t.metadata['chapterId'] == chapterId,
+          )) {
+        try {
+          final book = await _repository.getBook(bookId);
+          if (book != null) {
+            final tracks = bookChapterAudioTracks(
+              await _repository.getBookChapterAudioAssets(bookId),
+              book,
+            );
+            final index = tracks.indexWhere((t) => t.id == track.id);
+            if (index >= 0 && tracks.length > saved.tracks.length) {
+              saved = saved.copyWith(tracks: tracks, currentIndex: index);
+              if (saved.isShuffled) {
+                _originalOrder = tracks.map((t) => t.id).toList();
+                saved = AudioQueueRules.shuffleUpcoming(saved);
+              }
+            }
+          }
+        } catch (error) {
+          AppLog.error('could_not_expand_saved_audio_queue', error);
+        }
+      }
       final speed = session.speed;
       playbackSpeed.value = speed.clamp(0.5, 2.0).toDouble();
-      _originalOrder = session.originalOrder;
+      _originalOrder ??= session.originalOrder;
       queue.value = saved;
       await _load(saved.currentIndex, autoplay: false, recordOpen: false);
       await _player.setSpeed(playbackSpeed.value);
@@ -336,22 +371,38 @@ class AudioController extends GetxController with WidgetsBindingObserver {
 
   Future<void> next() => _run(() async {
     final q = queue.value;
+    final shouldPlay =
+        _player.playing || _player.processingState == ProcessingState.completed;
     if (q.currentIndex + 1 < q.tracks.length) {
-      await _load(q.currentIndex + 1, autoplay: _player.playing);
+      await _load(q.currentIndex + 1, autoplay: shouldPlay);
     } else if (q.mode == PlaybackMode.repeatAll && q.tracks.isNotEmpty) {
-      await _load(0, autoplay: _player.playing);
+      await _load(0, autoplay: shouldPlay);
     }
   });
 
   Future<void> previous() => _run(() async {
     final q = queue.value;
     if (currentTrack.value == null) return;
-    if (q.currentIndex == 0) {
+    if (q.currentIndex == 0 &&
+        q.mode == PlaybackMode.repeatAll &&
+        q.tracks.length > 1) {
+      await _load(
+        q.tracks.length - 1,
+        autoplay:
+            _player.playing ||
+            _player.processingState == ProcessingState.completed,
+      );
+    } else if (q.currentIndex == 0) {
       await _player.seek(Duration.zero);
       position.value = Duration.zero;
       await _savePosition();
     } else {
-      await _load(q.currentIndex - 1, autoplay: _player.playing);
+      await _load(
+        q.currentIndex - 1,
+        autoplay:
+            _player.playing ||
+            _player.processingState == ProcessingState.completed,
+      );
     }
   });
 
@@ -363,13 +414,27 @@ class AudioController extends GetxController with WidgetsBindingObserver {
     if (q.mode == PlaybackMode.repeatOne) {
       await _player.seek(Duration.zero);
       _startPlayback();
-    } else if (q.currentIndex + 1 < q.tracks.length) {
-      await _load(q.currentIndex + 1, autoplay: true);
-    } else if (q.mode == PlaybackMode.repeatAll) {
-      await _load(0, autoplay: true);
     } else {
-      await _player.pause();
-      await _savePosition();
+      final nextIndex = q.currentIndex + 1 < q.tracks.length
+          ? q.currentIndex + 1
+          : q.mode == PlaybackMode.repeatAll
+          ? 0
+          : null;
+      final autoNext =
+          !Get.isRegistered<SettingsRepository>() ||
+          Get.find<SettingsRepository>().autoPlayNext.value;
+      if (nextIndex != null &&
+          (autoNext ||
+              !AudioQueueRules.crossesChapter(
+                q.tracks[q.currentIndex],
+                q.tracks[nextIndex],
+              ))) {
+        await _load(nextIndex, autoplay: true);
+      } else {
+        await _player.pause();
+        await _savePosition();
+        await _saveSession();
+      }
     }
   }
 

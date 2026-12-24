@@ -6,7 +6,7 @@ class DatabaseHelper {
   DatabaseHelper._();
   static final DatabaseHelper instance = DatabaseHelper._();
 
-  static const int _dbVersion = 17;
+  static const int _dbVersion = 18;
   static const String _dbName = 'book_store.db';
 
   final _schema = DatabaseSchema();

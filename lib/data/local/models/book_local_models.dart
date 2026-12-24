@@ -169,6 +169,17 @@ class TextSegment {
   }
 }
 
+class TextBlock {
+  const TextBlock({required this.id, required this.content, required this.version});
+  final String id, content;
+  final int version;
+  Map<String, Object?> toJson() => {'id': id, 'content': content, 'version': version};
+  factory TextBlock.fromJson(Map<String, dynamic> json) => TextBlock(
+    id: json['id'] as String, content: json['content'] as String,
+    version: (json['version'] as num?)?.toInt() ?? 0,
+  );
+}
+
 class LocalChapter {
   const LocalChapter({
     required this.id,
@@ -178,6 +189,7 @@ class LocalChapter {
     required this.sortOrder,
     this.contentText,
     this.contentSegments,
+    this.textBlocks,
     required this.version,
     this.isDownloaded = false,
     this.isFavorite = false,
@@ -190,6 +202,7 @@ class LocalChapter {
   final int sortOrder;
   final String? contentText;
   final List<TextSegment>? contentSegments;
+  final List<TextBlock>? textBlocks;
   final int version;
   final bool isDownloaded;
   final bool isFavorite;
@@ -204,6 +217,8 @@ class LocalChapter {
     'content_segments_json': contentSegments == null
         ? null
         : jsonEncode(contentSegments!.map((s) => s.toJson()).toList()),
+    'text_blocks_json': textBlocks == null ? null :
+        jsonEncode(textBlocks!.map((b) => b.toJson()).toList()),
     'version': version,
     'is_downloaded': isDownloaded ? 1 : 0,
     'is_favorite': isFavorite ? 1 : 0,
@@ -227,6 +242,9 @@ class LocalChapter {
       sortOrder: (row['sort_order'] as num?)?.toInt() ?? 0,
       contentText: row['content_text']?.toString(),
       contentSegments: segments,
+      textBlocks: (row['text_blocks_json'] as String?) == null ? null :
+        (jsonDecode(row['text_blocks_json'] as String) as List)
+          .map((b) => TextBlock.fromJson(Map<String, dynamic>.from(b as Map))).toList(),
       version: (row['version'] as num?)?.toInt() ?? 0,
       isDownloaded: (row['is_downloaded'] as num?)?.toInt() == 1,
       isFavorite: (row['is_favorite'] as num?)?.toInt() == 1,

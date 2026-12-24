@@ -6,6 +6,8 @@ class ChapterReaderArgs {
   final int initialPageIndex;
   final int initialPositionMs;
   final double? initialProgress;
+  final String? initialBlockId;
+  final bool useInitialPage;
 
   const ChapterReaderArgs({
     required this.book,
@@ -13,5 +15,7 @@ class ChapterReaderArgs {
     this.initialPageIndex = 0,
     this.initialPositionMs = 0,
     this.initialProgress,
+    this.initialBlockId,
+    this.useInitialPage = false,
   });
 }

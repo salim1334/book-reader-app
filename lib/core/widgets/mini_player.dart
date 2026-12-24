@@ -124,7 +124,9 @@ class MiniPlayer extends StatelessWidget {
                     tooltip: UiCopy.text(context, 'Next'),
                     onPressed:
                         audio.queue.value.currentIndex + 1 <
-                            audio.queue.value.tracks.length
+                                audio.queue.value.tracks.length ||
+                            (audio.queue.value.mode == PlaybackMode.repeatAll &&
+                                audio.queue.value.tracks.isNotEmpty)
                         ? audio.next
                         : null,
                     icon: const Icon(Icons.skip_next_rounded),

@@ -6,6 +6,10 @@ import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/chapter_reader_controller.dart';
 import 'package:book_store/features/chapter_reader/widgets/image_reader.dart';
 import 'package:book_store/features/chapter_reader/widgets/text_reader.dart';
+import 'package:book_store/features/notes/presentation/notes_scope.dart';
+import 'package:book_store/features/notes/presentation/note_button.dart';
+import 'package:book_store/features/notes/presentation/image_page_note_button.dart';
+import 'package:book_store/features/notes/domain/note_anchors.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -29,23 +33,24 @@ class _ChapterReaderScreenState extends State<ChapterReaderScreen> {
   }
 
   @override
-void didChangeDependencies() {
-  super.didChangeDependencies();
-  final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
-  if (isLandscape) {
-    _portraitImmersiveDefaulted = false;
-    if (!_landscapeImmersiveDefaulted) {
-      _landscapeImmersiveDefaulted = true;
-      controller.setImmersiveMode(true);
-    }
-  } else {
-    _landscapeImmersiveDefaulted = false;
-    if (!_portraitImmersiveDefaulted) {
-      _portraitImmersiveDefaulted = true;
-      controller.setImmersiveMode(false);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isLandscape =
+        MediaQuery.of(context).orientation == Orientation.landscape;
+    if (isLandscape) {
+      _portraitImmersiveDefaulted = false;
+      if (!_landscapeImmersiveDefaulted) {
+        _landscapeImmersiveDefaulted = true;
+        controller.setImmersiveMode(true);
+      }
+    } else {
+      _landscapeImmersiveDefaulted = false;
+      if (!_portraitImmersiveDefaulted) {
+        _portraitImmersiveDefaulted = true;
+        controller.setImmersiveMode(false);
+      }
     }
   }
-}
 
   @override
   void dispose() {
@@ -59,20 +64,30 @@ void didChangeDependencies() {
       controller.chapterKey.value;
       final immersive = controller.isImmersiveMode.value;
       final settings = Get.find<SettingsRepository>();
-      final isImageBook =
-          controller.bookType.value == LocalBookType.image;
+      final isImageBook = controller.bookType.value == LocalBookType.image;
 
       final reader = controller.bookType.value == LocalBookType.text
-          ? const TextReader()
+          ? TextReader(key: ValueKey(controller.chapter.id))
           : const ImageReader();
 
-      return Scaffold(
+      return NotesScope(
+        bookId: controller.book.id,
+        child: Scaffold(
           backgroundColor: Theme.of(context).colorScheme.surface,
           appBar: immersive
               ? null
               : AppBar(
                   title: Text(controller.chapterTitle.value),
                   actions: [
+                    if (controller.bookType.value == LocalBookType.text)
+                      NoteButton(
+                        tooltip: 'Chapter note',
+                        anchor: textNoteAnchor(
+                          controller.book,
+                          controller.chapter,
+                        ),
+                      ),
+                    if (isImageBook) const ImagePageNoteButton(),
                     Obx(() {
                       final isFavorite = controller.isPageFavorite.value;
                       return IconButton(
@@ -87,16 +102,16 @@ void didChangeDependencies() {
                       icon: Icon(
                         isImageBook
                             ? (settings.imagePageVerticalScroll.value
-                                ? Icons.swipe_up_alt_rounded
-                                : Icons.swipe_left_alt_rounded)
+                                  ? Icons.swipe_up_alt_rounded
+                                  : Icons.swipe_left_alt_rounded)
                             : (immersive
-                                ? Icons.fullscreen_exit
-                                : Icons.fullscreen),
+                                  ? Icons.fullscreen_exit
+                                  : Icons.fullscreen),
                       ),
                       onPressed: isImageBook
                           ? () => settings.setImagePageVerticalScroll(
-                                !settings.imagePageVerticalScroll.value,
-                              )
+                              !settings.imagePageVerticalScroll.value,
+                            )
                           : controller.toggleImmersiveMode,
                       tooltip: isImageBook
                           ? AppTexts.chapterReaderScrollDirectionTooltip
@@ -106,7 +121,11 @@ void didChangeDependencies() {
                 ),
           body: Column(
             children: [
-              if (!immersive) ReaderAudioParts(tracks: controller.audioTracks.toList()),
+              if (!immersive)
+                ReaderAudioParts(
+                  tracks: controller.audioTracks.toList(),
+                  chapterBook: controller.book,
+                ),
               Expanded(
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
@@ -125,6 +144,7 @@ void didChangeDependencies() {
               ),
             ],
           ),
+        ),
       );
     });
   }

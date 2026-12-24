@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+enum MainTab { home, library, notes, favorites, settings }
+
 /// Model for navigation items
 class NavItem {
   final IconData icon;

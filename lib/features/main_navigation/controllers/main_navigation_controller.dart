@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import 'package:book_store/features/main_navigation/models/main_navigation.dart';
 
 class MainNavigationController extends GetxController {
   final selectedIndex = 0.obs;
@@ -6,18 +7,14 @@ class MainNavigationController extends GetxController {
   void onInit() {
     super.onInit();
     final initialTab = Get.arguments;
-    if (initialTab is int && initialTab >= 0 && initialTab < 5) {
+    if (initialTab is MainTab) {
+      selectedIndex.value = initialTab.index;
+    } else if (initialTab is int && initialTab >= 0 && initialTab < MainTab.values.length) {
       selectedIndex.value = initialTab;
     }
   }
 
-  void changeTab(int index) async {
-    // ignore if the selected index is the same as the current index
-    if (selectedIndex.value == index) return;
-    
-    // if (index == 1) {
-    //   favoritesController.load();
-    // }
-    selectedIndex.value = index;
+  void changeTab(MainTab tab) {
+    selectedIndex.value = tab.index;
   }
 }
