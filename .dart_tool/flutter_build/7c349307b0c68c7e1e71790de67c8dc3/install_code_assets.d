@@ -1,0 +1,1 @@
+ C:\\Users\\WINDOWS1\\Desktop\\Salim_Dev\\book_reader\\mobile_app\\.dart_tool\\flutter_build\\7c349307b0c68c7e1e71790de67c8dc3\\native_assets.json:  C:\\Users\\WINDOWS1\\Desktop\\Salim_Dev\\book_reader\\mobile_app\\.dart_tool\\hooks_runner\\shared\\sqlite3\\build\\download-a42fa9d0\\libsqlite3.so

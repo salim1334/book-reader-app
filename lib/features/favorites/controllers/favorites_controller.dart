@@ -1,40 +1,66 @@
+import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/features/book_details/presentation/arguments/book_details_args.dart';
+import 'package:book_store/features/favorites/domain/favorite_page.dart';
 import 'package:book_store/features/chapter_reader/presentation/arguments/chapter_reader_args.dart';
 import 'package:book_store/routes/app_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 class FavoritesController extends GetxController {
-  final BookRepository _repository = Get.find<BookRepository>();
+  FavoritesController(this._repository);
+  final BookRepository _repository;
 
   final isLoading = false.obs;
   final favoriteBooks = <LocalBook>[].obs;
   final favoriteChapters = <LocalChapter>[].obs;
-  final favoritePages = <Map<String, Object?>>[].obs;
+  final favoritePages = <FavoritePage>[].obs;
+  final chapterBooks = <String, LocalBook>{}.obs;
+  final loadError = false.obs;
+  int _loadGeneration = 0;
+  Worker? _favoriteWorker;
 
   @override
   Future<void> onInit() async {
     super.onInit();
-    ever(_repository.favoriteVersion, (_) => load());
+    _favoriteWorker = ever(_repository.favoriteVersion, (_) => load());
 
     await load();
   }
 
   Future<void> load() async {
+    final generation = ++_loadGeneration;
     try {
-      isLoading.value = true;
-      final books = await _repository.getFavoriteBooks();
-      final chapters = await _repository.getFavoriteChapters();
-      final pages = await _repository.getFavoritePages();
-      favoriteBooks.value = books;
-      favoriteChapters.value = chapters;
-      favoritePages.value = pages;
+      if (favoriteBooks.isEmpty &&
+          favoriteChapters.isEmpty &&
+          favoritePages.isEmpty) {
+        isLoading.value = true;
+      }
+      loadError.value = false;
+      final results = await Future.wait([
+        _repository.getFavoriteBooks(),
+        _repository.getFavoriteChapters(),
+        _repository.getFavoritePages(),
+      ]);
+      final books = results[0] as List<LocalBook>;
+      final chapters = results[1] as List<LocalChapter>;
+      final pages = results[2] as List<Map<String, Object?>>;
+      final ids = chapters.map((c) => c.bookId).toSet();
+      final parents = await _repository.getBooksByIds(ids);
+      if (generation != _loadGeneration) return;
+      favoriteBooks.assignAll(books);
+      favoriteChapters.assignAll(chapters);
+      favoritePages.assignAll(pages.map(FavoritePage.fromRow).whereType<FavoritePage>());
+      chapterBooks.assignAll({
+        for (final book in parents)
+          book.id: book,
+      });
     } catch (e) {
-      debugPrint('FavoritesController.load error:  ');
+      if (generation == _loadGeneration) loadError.value = true;
+      AppLog.error('favoritescontroller_load_error', e);
     } finally {
-      isLoading.value = false;
+      if (generation == _loadGeneration) isLoading.value = false;
     }
   }
 
@@ -58,14 +84,9 @@ class FavoritesController extends GetxController {
     );
   }
 
-  Future<void> openPage(Map<String, Object?> page) async {
-    final bookId = page['book_id']?.toString();
-    final chapterId = page['chapter_id']?.toString();
-    final pageIndex = (page['page_index'] as num?)?.toInt() ?? 0;
-    if (bookId == null || chapterId == null) return;
-
-    final book = await _repository.getBook(bookId);
-    final chapter = await _repository.getChapter(chapterId);
+  Future<void> openPage(FavoritePage page) async {
+    final book = await _repository.getBook(page.bookId);
+    final chapter = await _repository.getChapter(page.chapterId);
     if (book == null || chapter == null) return;
 
     Get.toNamed(
@@ -73,21 +94,16 @@ class FavoritesController extends GetxController {
       arguments: ChapterReaderArgs(
         book: book,
         chapter: chapter,
-        initialPageIndex: pageIndex,
+        initialPageIndex: page.pageIndex,
       ),
     );
   }
 
-  Future<void> removePageFavorite(Map<String, Object?> page) async {
-    final bookId = page['book_id']?.toString();
-    final chapterId = page['chapter_id']?.toString();
-    final pageIndex = (page['page_index'] as num?)?.toInt() ?? 0;
-    if (bookId == null || chapterId == null) return;
-
+  Future<void> removePageFavorite(FavoritePage page) async {
     await _repository.setPageFavorite(
-      bookId: bookId,
-      chapterId: chapterId,
-      pageIndex: pageIndex,
+      bookId: page.bookId,
+      chapterId: page.chapterId,
+      pageIndex: page.pageIndex,
       favorite: false,
     );
     await load();
@@ -103,5 +119,32 @@ class FavoritesController extends GetxController {
   Future<void> removeBooksFavorite(LocalBook book) async {
     await _repository.setBookFavorite(book.id, false);
     await load();
+  }
+
+  Future<void> restoreBook(LocalBook book) async {
+    await _repository.setBookFavorite(book.id, true);
+    await load();
+  }
+
+  Future<void> restoreChapter(LocalChapter chapter) async {
+    await _repository.setChapterFavorite(chapter.id, true);
+    await load();
+  }
+
+  Future<void> restorePage(FavoritePage page) async {
+    await _repository.setPageFavorite(
+      bookId: page.bookId,
+      chapterId: page.chapterId,
+      pageIndex: page.pageIndex,
+      favorite: true,
+    );
+    await load();
+  }
+
+  @override
+  void onClose() {
+    _loadGeneration++;
+    _favoriteWorker?.dispose();
+    super.onClose();
   }
 }

@@ -1,4 +1,5 @@
 library;
+
 import 'dart:convert';
 
 import 'package:book_store/core/constants/app_enums.dart';
@@ -8,17 +9,19 @@ import 'package:book_store/core/constants/app_enums.dart';
 /// Docs expect the app to support IMAGE and TEXT books with chapter-based
 /// reading progress and offline assets stored on device filesystem.
 
-enum LocalBookType { image, text }
+enum LocalBookType { image, text, pdf }
 
 extension LocalBookTypeX on LocalBookType {
   String get dbValue => switch (this) {
     LocalBookType.image => 'IMAGE',
     LocalBookType.text => 'TEXT',
+    LocalBookType.pdf => 'PDF',
   };
 
   static LocalBookType fromDb(String raw) => switch (raw.toUpperCase()) {
     'IMAGE' => LocalBookType.image,
     'TEXT' => LocalBookType.text,
+    'PDF' => LocalBookType.pdf,
     _ => LocalBookType.text,
   };
 }
@@ -46,6 +49,13 @@ class LocalBook {
     required this.title,
     this.description,
     this.coverUrl,
+    this.pdfPath,
+    this.localPdfPath,
+    this.pdfDownloadVersion,
+    this.chapterCount,
+    this.categoryName,
+    this.authorName,
+    this.scholarName,
     required this.type,
     this.swipeDirection = SwipeDirection.rtl,
     required this.version,
@@ -56,6 +66,13 @@ class LocalBook {
   final String title;
   final String? description;
   final String? coverUrl;
+  final String? pdfPath;
+  final String? localPdfPath;
+  final int? pdfDownloadVersion;
+  final int? chapterCount;
+  final String? categoryName;
+  final String? authorName;
+  final String? scholarName;
   final LocalBookType type;
   final SwipeDirection swipeDirection;
   final int version;
@@ -66,6 +83,13 @@ class LocalBook {
     'title': title,
     'description': description,
     'cover_url': coverUrl,
+    'pdf_path': pdfPath,
+    'pdf_local_path': localPdfPath,
+    'pdf_download_version': pdfDownloadVersion,
+    'chapter_count': chapterCount,
+    'category_name': categoryName,
+    'author_name': authorName,
+    'scholar_name': scholarName,
     'book_type': type.dbValue,
     'swipe_direction': swipeDirection.dbValue,
     'version': version,
@@ -78,12 +102,37 @@ class LocalBook {
       title: row['title']?.toString() ?? '',
       description: row['description']?.toString(),
       coverUrl: row['cover_url']?.toString(),
+      pdfPath: row['pdf_path']?.toString(),
+      localPdfPath: row['pdf_local_path']?.toString(),
+      pdfDownloadVersion: (row['pdf_download_version'] as num?)?.toInt(),
+      chapterCount: (row['chapter_count'] as num?)?.toInt(),
+      categoryName: row['category_name']?.toString(),
+      authorName: row['author_name']?.toString(),
+      scholarName: row['scholar_name']?.toString(),
       type: LocalBookTypeX.fromDb(row['book_type']?.toString() ?? 'TEXT'),
-      swipeDirection: SwipeDirectionX.fromDb(row['swipe_direction']?.toString()),
+      swipeDirection: SwipeDirectionX.fromDb(
+        row['swipe_direction']?.toString(),
+      ),
       version: (row['version'] as num?)?.toInt() ?? 0,
       isFavorite: (row['is_favorite'] as num?)?.toInt() == 1,
     );
   }
+}
+
+class LocalPdfAudioPart {
+  const LocalPdfAudioPart({
+    required this.id,
+    required this.title,
+    required this.filePath,
+    required this.version,
+    required this.order,
+  });
+
+  final String id;
+  final String title;
+  final String filePath;
+  final int version;
+  final int order;
 }
 
 class TextSegment {

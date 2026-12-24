@@ -41,7 +41,7 @@ class NotificationService extends GetxService {
   }
 
   void _onNotificationTapped(NotificationResponse response) {
-    debugPrint('Notification tapped: ${response.payload}');
+    debugPrint('Notification tapped.');
   }
 
   /// Requests notification permission (required on Android 13+ and iOS).

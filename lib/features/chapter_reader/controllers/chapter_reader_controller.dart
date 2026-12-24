@@ -1,22 +1,20 @@
-import 'package:book_store/common/utils/snackbar_helper.dart';
-import 'package:book_store/core/services/audio_player_service.dart';
+import 'package:book_store/core/logging/app_log.dart';
+import 'package:book_store/core/models/audio_queue.dart';
+import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
-import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/image_reader_controller.dart';
 import 'package:book_store/features/chapter_reader/controllers/text_reader_controller.dart';
 import 'package:book_store/features/chapter_reader/presentation/arguments/chapter_reader_args.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:book_store/core/constants/app_texts.dart';
 import 'package:get/get.dart';
 import 'package:photo_view/photo_view.dart';
 
 class ChapterReaderController extends GetxController {
   final BookRepository _repository = Get.find<BookRepository>();
-  final AudioPlayerService _audio = Get.find<AudioPlayerService>();
-  final SettingsRepository _settings = Get.find<SettingsRepository>();
+  final audioTracks = <AudioTrack>[].obs;
   final ReadingProgressService _progressService =
       Get.find<ReadingProgressService>();
   final Map<int, PhotoViewController> photoControllers = {};
@@ -39,10 +37,6 @@ class ChapterReaderController extends GetxController {
   /// an immersive full-screen experience. A tap on the content toggles it.
   final isImmersiveMode = false.obs;
 
-  /// Whether the next chapter loaded should start playing audio immediately.
-  /// Used to keep auto-play-next/manual skip working while preventing autoplay
-  /// on the very first chapter open.
-  final _shouldAutoPlayOnLoad = false.obs;
 
   @override
   Future<void> onInit() async {
@@ -61,19 +55,41 @@ class ChapterReaderController extends GetxController {
 
     lastPageIndex.value = initialPageIndex;
     lastPositionMs.value = initialPositionMs;
+    final saved = await _repository.getReadingProgress(
+      bookId: book.id, chapterId: chapter.id,
+    );
+    final fraction = (args.initialProgress ??
+        (saved?['last_scroll_fraction'] as num?)?.toDouble() ??
+        (saved?['chapter_progress_percent'] as num?)?.toDouble() ?? 0.0)
+        .clamp(0.0, 1.0).toDouble();
+    chapterProgressPercent.value = fraction;
+    if (initialPageIndex == 0 && saved != null) {
+      initialPageIndex = (saved['last_page_index'] as num?)?.toInt() ?? 0;
+      lastPageIndex.value = initialPageIndex;
+    }
+    if (book.type == LocalBookType.text && Get.isRegistered<TextReaderController>()) {
+      Get.find<TextReaderController>().restoreScroll(fraction);
+    }
 
-    _audio.onQueueCompleted = () {
-      _onAudioFinished();
-    };
-    _audio.onSkipToNext = _skipToNextChapter;
-    _audio.onSkipToPrevious = _skipToPreviousChapter;
+    await loadAudioTracks();
 
     await _loadPageFavoriteState();
     await _saveProgress(
       pageIndex: initialPageIndex,
       positionMs: initialPositionMs,
-      chapterProgressPercent: 0.0,
+      chapterProgressPercent: fraction,
     );
+  }
+
+  Future<void> loadAudioTracks() async {
+    final current = chapter;
+    audioTracks.clear();
+    try {
+      final rows = await _repository.getChapterAssets(current.id, assetType: 'AUDIO');
+      if (chapter.id == current.id) audioTracks.assignAll(chapterAudioTracks(rows, book, current));
+    } catch (error) {
+      AppLog.error('could_not_load_chapter_audio', error);
+    }
   }
 
   Future<void> updatePage(int pageIndex) async {
@@ -162,9 +178,6 @@ class ChapterReaderController extends GetxController {
 
   @override
   Future<void> onClose() async {
-    _audio.onQueueCompleted = null;
-    _audio.onSkipToNext = null;
-    _audio.onSkipToPrevious = null;
     await _saveProgress(
       pageIndex: lastPageIndex.value,
       positionMs: lastPositionMs.value,
@@ -174,56 +187,11 @@ class ChapterReaderController extends GetxController {
     super.onClose();
   }
 
-  /// Handles completion of the current audio queue. If Auto-Play Next is on
-  /// and the next chapter is downloaded, load it in place.
-  Future<void> _onAudioFinished() async {
-    if (!_settings.autoPlayNext.value) return;
-    await _skipToNextChapter();
-  }
-
-  /// Returns and clears the pending "should autoplay on load" flag.
-  bool consumeShouldAutoPlayOnLoad() {
-    final value = _shouldAutoPlayOnLoad.value;
-    _shouldAutoPlayOnLoad.value = false;
-    return value;
-  }
-
-  Future<void> _skipToNextChapter() async {
-    final chapters = await _repository.getChapters(book.id);
-    final currentIndex = chapters.indexWhere((c) => c.id == chapter.id);
-    if (currentIndex < 0 || currentIndex >= chapters.length - 1) return;
-
-    _shouldAutoPlayOnLoad.value = true;
-
-    final next = chapters[currentIndex + 1];
-    if (!next.isDownloaded) {
-      SnackbarHelper.show(AppTexts.chapterReaderNextNotDownloaded);
-      return;
-    }
-
-    await loadChapter(next);
-  }
-
-  Future<void> _skipToPreviousChapter() async {
-    final chapters = await _repository.getChapters(book.id);
-    final currentIndex = chapters.indexWhere((c) => c.id == chapter.id);
-    if (currentIndex <= 0) return;
-
-    _shouldAutoPlayOnLoad.value = true;
-
-    final previous = chapters[currentIndex - 1];
-    if (!previous.isDownloaded) {
-      SnackbarHelper.show(AppTexts.chapterReaderPreviousNotDownloaded);
-      return;
-    }
-
-    await loadChapter(previous);
-  }
-
   /// Reload the reader for a new chapter without replacing the route, avoiding
   /// GetX controller lifetime issues when navigating to the same page.
   Future<void> loadChapter(LocalChapter newChapter) async {
     chapter = newChapter;
+    await loadAudioTracks();
     initialPageIndex = 0;
     initialPositionMs = 0;
 

@@ -1,11 +1,12 @@
-import 'package:book_store/common/widgets/audio_player_overlay.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/core/theme/app_theme.dart';
+import 'package:book_store/l10n/copy_localizations.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/routes/app_pages.dart';
 import 'package:book_store/features/home/controllers/home_controller.dart';
 import 'package:book_store/routes/app_routes.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
 
 class App extends StatelessWidget {
@@ -21,14 +22,17 @@ class App extends StatelessWidget {
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
         themeMode: settings.themeMode.value,
+        locale: settings.locale.value,
+        supportedLocales: const [Locale('am'), Locale('ar'), Locale('en')],
+        localizationsDelegates: const [
+          CopyLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         initialRoute: Routes.splash,
         getPages: AppPages.pages,
         navigatorObservers: [HomeRouteObserver()],
-        builder: (context, child) {
-          if (child == null) return const SizedBox.shrink();
-
-          return AudioPlayerOverlay(child: child);
-        },
       );
     });
   }

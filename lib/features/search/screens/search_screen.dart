@@ -1,3 +1,4 @@
+import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/common/widgets/empty_view.dart';
 import 'package:book_store/common/widgets/loading_indicator.dart';
@@ -16,7 +17,7 @@ class SearchScreen extends GetView<BookSearchController> {
           controller: controller.textController,
           autofocus: true,
           decoration: InputDecoration(
-            hintText: AppTexts.searchHint,
+            hintText: UiCopy.legacy(context, 'searchHint', AppTexts.searchHint),
             border: InputBorder.none,
             suffixIcon: Obx(() {
               if (controller.query.value.isEmpty)
@@ -32,7 +33,7 @@ class SearchScreen extends GetView<BookSearchController> {
       ),
       body: Obx(() {
         if (controller.query.value.isEmpty) {
-          return const Center(child: Text(AppTexts.searchEmptyQuery));
+          return Center(child: Text(UiCopy.legacy(context, 'searchEmptyQuery', AppTexts.searchEmptyQuery)));
         }
 
         if (controller.isLoading.value) {
@@ -71,7 +72,7 @@ class SearchScreen extends GetView<BookSearchController> {
     if (controller.books.isNotEmpty) {
       if (index == offset) {
         return _SectionHeader(
-          title: AppTexts.searchBooksSection,
+          title: UiCopy.legacy(context, 'searchBooksSection', AppTexts.searchBooksSection),
           count: controller.books.length,
         );
       }
@@ -98,7 +99,7 @@ class SearchScreen extends GetView<BookSearchController> {
     if (controller.chapters.isNotEmpty) {
       if (index == offset) {
         return _SectionHeader(
-          title: AppTexts.searchChaptersSection,
+          title: UiCopy.legacy(context, 'searchChaptersSection', AppTexts.searchChaptersSection),
           count: controller.chapters.length,
         );
       }

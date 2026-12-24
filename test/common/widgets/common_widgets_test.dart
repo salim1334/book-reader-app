@@ -43,10 +43,7 @@ void main() {
       var retried = false;
       await tester.pumpWidget(
         buildWrapper(
-          ErrorView(
-            message: 'Error!',
-            onRetry: () => retried = true,
-          ),
+          ErrorView(message: 'Error!', onRetry: () => retried = true),
         ),
       );
 
@@ -75,8 +72,8 @@ void main() {
         buildWrapper(const LoadingIndicator(progress: 0.5)),
       );
 
-      final indicator = tester.widget<CircularProgressIndicator>(
-        find.byType(CircularProgressIndicator),
+      final indicator = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
       );
       expect(indicator.value, 0.5);
     });
@@ -84,9 +81,7 @@ void main() {
 
   group('CoverImage', () {
     testWidgets('shows placeholder when cover is null', (tester) async {
-      await tester.pumpWidget(
-        buildWrapper(const CoverImage(coverUrl: null)),
-      );
+      await tester.pumpWidget(buildWrapper(const CoverImage(coverUrl: null)));
 
       expect(find.byIcon(Icons.book), findsOneWidget);
     });
@@ -111,7 +106,6 @@ void main() {
       );
 
       var tapped = false;
-      var downloaded = false;
       var favorited = false;
 
       await tester.pumpWidget(
@@ -123,7 +117,7 @@ void main() {
             isFavorite: true,
             progressPercent: 0.5,
             onTap: () => tapped = true,
-            onDownload: () => downloaded = true,
+            onDownload: () async {},
             onFavorite: () => favorited = true,
           ),
         ),
@@ -131,11 +125,12 @@ void main() {
 
       expect(find.text('Test Book'), findsOneWidget);
       expect(find.byIcon(Icons.bookmark), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
 
       await tester.tap(find.text('Test Book'));
       await tester.pump();
       expect(tapped, true);
+      await tester.tap(find.byIcon(Icons.bookmark));
+      expect(favorited, true);
     });
   });
 
@@ -174,6 +169,8 @@ void main() {
       await tester.tap(find.text('Chapter 1'));
       await tester.pump();
       expect(tapped, true);
+      await tester.tap(find.byIcon(Icons.bookmark_border));
+      expect(favorited, true);
     });
   });
 }

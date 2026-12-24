@@ -1,10 +1,15 @@
-import 'package:book_store/features/favorites/controllers/favorites_controller.dart';
 import 'package:get/get.dart';
 
 class MainNavigationController extends GetxController {
   final selectedIndex = 0.obs;
-  final FavoritesController favoritesController =
-      Get.find<FavoritesController>();
+  @override
+  void onInit() {
+    super.onInit();
+    final initialTab = Get.arguments;
+    if (initialTab is int && initialTab >= 0 && initialTab < 5) {
+      selectedIndex.value = initialTab;
+    }
+  }
 
   void changeTab(int index) async {
     // ignore if the selected index is the same as the current index

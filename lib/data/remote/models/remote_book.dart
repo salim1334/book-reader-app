@@ -4,12 +4,16 @@ class RemoteBook {
     required this.title,
     this.description,
     this.coverImage,
+    this.pdfPath,
+    this.audioParts = const [],
     required this.type,
     this.swipeDirection = 'RTL',
     required this.version,
     required this.author,
     this.chapters = const [],
     this.chaptersCount,
+    this.categoryName,
+    this.scholarName,
     this.status,
     this.published,
     this.unpublishChange,
@@ -19,12 +23,16 @@ class RemoteBook {
   final String title;
   final String? description;
   final String? coverImage;
-  final String type; // 'IMAGE' or 'TEXT'
+  final String? pdfPath;
+  final List<RemoteBookAudioPart> audioParts;
+  final String type; // 'IMAGE', 'TEXT', or 'PDF'
   final String swipeDirection; // 'RTL' or 'LTR'
   final int version;
   final RemoteAuthor author;
   final List<RemoteChapterSummary> chapters;
   final int? chaptersCount;
+  final String? categoryName;
+  final String? scholarName;
   final String? status;
   final bool? published;
   final bool? unpublishChange;
@@ -49,8 +57,28 @@ class RemoteBook {
 
   factory RemoteBook.fromJson(Map<String, dynamic> json) {
     final counts = json['_count'] as Map<String, dynamic>?;
-    final parsedChapters = (json['chapters'] as List<dynamic>?)
-            ?.map((e) => RemoteChapterSummary.fromJson(e as Map<String, dynamic>))
+    final author = json['author'];
+    final scholar = json['explainer'] ?? json['narrator'] ?? json['scholar'];
+    final scholarName = json['scholarName'] ?? json['narratorName'] ??
+        json['explainerName'] ?? (scholar is Map ? scholar['name'] : scholar);
+    final category = json['category'];
+    final categoryName =
+        json['categoryName'] ??
+        (category is Map
+            ? category['name']
+            : category is String
+            ? category
+            : null);
+    final version = switch (json['version']) {
+      final num value => value.toInt(),
+      final String value => int.tryParse(value) ?? 0,
+      _ => 0,
+    };
+    final parsedChapters =
+        (json['chapters'] as List<dynamic>?)
+            ?.map(
+              (e) => RemoteChapterSummary.fromJson(e as Map<String, dynamic>),
+            )
             .toList() ??
         const [];
     return RemoteBook(
@@ -58,19 +86,56 @@ class RemoteBook {
       title: json['title']?.toString() ?? '',
       description: json['description']?.toString(),
       coverImage: json['coverImage']?.toString(),
+      pdfPath: json['pdfPath'] as String?,
+      audioParts: (json['audioParts'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (part) => RemoteBookAudioPart.fromJson(part, bookVersion: version),
+          )
+          .toList(),
       type: json['type']?.toString() ?? 'TEXT',
       swipeDirection: json['swipeDirection']?.toString() ?? 'RTL',
-      version: (json['version'] as num?)?.toInt() ?? 0,
-      author: RemoteAuthor.fromJson((json['author'] as Map<String, dynamic>?) ?? {}),
+      version: version,
+      author: RemoteAuthor.fromJson(
+        author is Map ? Map<String, dynamic>.from(author) : const {},
+      ),
       chapters: parsedChapters,
-      chaptersCount: (counts?['chapters'] as num?)?.toInt() ??
-          parsedChapters.length,
+      chaptersCount:
+          (counts?['chapters'] as num?)?.toInt() ??
+          (json['chaptersCount'] as num?)?.toInt() ??
+          (json['chapters'] is List ? parsedChapters.length : null),
+      categoryName: categoryName?.toString(),
+      scholarName: scholarName?.toString(),
       status: json['status']?.toString(),
       published: json['published'] as bool? ?? json['isPublished'] as bool?,
-      unpublishChange: json['unpublish_change'] as bool? ??
-          json['unpublishChange'] as bool?,
+      unpublishChange:
+          json['unpublish_change'] as bool? ?? json['unpublishChange'] as bool?,
     );
   }
+}
+
+class RemoteBookAudioPart {
+  const RemoteBookAudioPart({
+    required this.id,
+    required this.title,
+    required this.audioPath,
+    required this.version,
+  });
+
+  final String id;
+  final String title;
+  final String audioPath;
+  final int version;
+
+  factory RemoteBookAudioPart.fromJson(
+    Map<String, dynamic> json, {
+    required int bookVersion,
+  }) => RemoteBookAudioPart(
+    id: json['id']?.toString() ?? '',
+    title: json['title']?.toString() ?? '',
+    audioPath: json['audioPath']?.toString() ?? '',
+    version: (json['version'] as num?)?.toInt() ?? bookVersion,
+  );
 }
 
 class RemoteAuthor {

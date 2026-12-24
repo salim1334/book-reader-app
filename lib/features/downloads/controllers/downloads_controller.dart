@@ -1,3 +1,4 @@
+import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
@@ -33,37 +34,27 @@ class DownloadsController extends GetxController {
       errorMessage.value = null;
 
       final loadedBooks = await _repository.getBooks();
-      final counts = <String, int>{};
-      final dls = <String, int>{};
-      await Future.wait(
-        loadedBooks.map((book) async {
-          final chapters = await _repository.getChapters(book.id);
-          counts[book.id] = chapters.length;
-          dls[book.id] = chapters.where((c) => c.isDownloaded).length;
-        }),
-      );
+      final counts = await _repository.getChapterCounts();
       final loadedQueue = (await _repository.getDownloadQueue())
-          .where((item) => (item['status'] as String?) != 'COMPLETED')
+          .where((item) => item['status'] != 'COMPLETED')
           .toList();
-
-      final chapterTitles = <String, String>{};
-      final bookTitles = <String, String>{};
-      await Future.wait(
-        loadedQueue.map((item) async {
-          final chapterId = item['chapter_id'] as String? ?? '';
-          final bookId = item['book_id'] as String? ?? '';
-
-          final chapter = await _repository.getChapter(chapterId);
-          if (chapter != null) chapterTitles[chapterId] = chapter.title;
-
-          final book = await _repository.getBook(bookId);
-          if (book != null) bookTitles[bookId] = book.title;
-        }),
-      );
+      final chapterIds = {
+        for (final item in loadedQueue)
+          if (item['chapter_id'] case final String id) id,
+      };
+      final chapters = await _repository.getChaptersByIds(chapterIds);
+      final chapterTitles = {
+        for (final chapter in chapters) chapter.id: chapter.title,
+      };
+      final bookTitles = {for (final book in loadedBooks) book.id: book.title};
 
       books.value = loadedBooks;
-      chapterCounts.assignAll(counts);
-      downloadedCounts.assignAll(dls);
+      chapterCounts.assignAll({
+        for (final entry in counts.entries) entry.key: entry.value.total,
+      });
+      downloadedCounts.assignAll({
+        for (final entry in counts.entries) entry.key: entry.value.downloaded,
+      });
       queue.value = loadedQueue;
       queueChapterTitles.assignAll(chapterTitles);
       queueBookTitles.assignAll(bookTitles);
@@ -89,11 +80,15 @@ class DownloadsController extends GetxController {
 
   Future<void> cancelQueueItem(String chapterId) async {
     try {
-      _syncManager.cancelDownload(chapterId);
-      await _repository.deleteQueueItem(chapterId);
+      await _syncManager.cancelChapterDownload(chapterId);
     } finally {
       await loadData();
     }
+  }
+
+  Future<void> pauseQueueItem(String chapterId) async {
+    await _syncManager.pauseChapter(chapterId);
+    await loadData();
   }
 
   Future<void> deleteBook(LocalBook book) async {
@@ -115,8 +110,31 @@ class DownloadsController extends GetxController {
     );
 
     if (confirm == true) {
-      await _repository.deleteBook(book.id);
-      await loadData();
+      _syncManager.beginBookDeletion(book.id);
+      queue.removeWhere((item) => item['book_id'] == book.id);
+      try {
+        final items = await _repository.getDownloadQueue(bookId: book.id);
+        final cancellations = <Future<void>>[];
+        for (final item in items) {
+          final chapterId = item['chapter_id'] as String?;
+          if (chapterId != null && chapterId.isNotEmpty) {
+            cancellations.add(_syncManager.cancelDownload(chapterId));
+          }
+        }
+        await Future.wait([
+          ...cancellations,
+          _syncManager.waitForBookDownloadCancellation(book.id),
+        ]);
+        await _repository.deleteBookQueue(book.id);
+        await _syncManager.forgetPausedBook(book.id);
+        await _repository.deleteBook(book.id);
+      } catch (e) {
+        AppLog.error('could_not_delete_book', e);
+        SnackbarHelper.show(AppTexts.downloadsLoadError);
+      } finally {
+        _syncManager.endBookDeletion(book.id);
+        await loadData();
+      }
     }
   }
 

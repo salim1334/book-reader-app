@@ -31,6 +31,7 @@ class SettingsRepository extends GetxService {
 
   // ─── Theme ────────────────────────────────────────────
   final Rx<ThemeMode> themeMode = ThemeMode.system.obs;
+  final locale = const Locale('am').obs;
   final RxString fontSize = 'Medium'.obs;
   final RxDouble fontSizeScale = 1.0.obs;
   final RxBool autoScroll = true.obs;
@@ -41,15 +42,21 @@ class SettingsRepository extends GetxService {
   final RxBool autoDownload = false.obs;
   final RxBool notifyNewBooks = true.obs;
   final RxBool notifyUpdates = true.obs;
+  late Future<void> ready;
 
   @override
   Future<void> onInit() async {
     super.onInit();
-    await _loadSettings();
+    ready = _loadSettings();
+    await ready;
   }
 
   Future<void> _loadSettings() async {
     await _loadTheme();
+    final language = await _dao.getString('ui_language');
+    if (language != null && const ['am', 'ar', 'en'].contains(language)) {
+      locale.value = Locale(language);
+    }
     fontSize.value = await getFontSize();
     fontSizeScale.value = await getFontSizeSlider();
     autoScroll.value = await getAutoScroll();
@@ -84,6 +91,13 @@ class SettingsRepository extends GetxService {
     };
     await _dao.setString(_keyTheme, value);
     Get.changeThemeMode(mode);
+  }
+
+  Future<void> setLocale(Locale value) async {
+    if (!const ['am', 'ar', 'en'].contains(value.languageCode)) return;
+    locale.value = value;
+    await Get.updateLocale(value);
+    await _dao.setString('ui_language', value.languageCode);
   }
 
   // ─── Reading Preferences ──────────────────────────────

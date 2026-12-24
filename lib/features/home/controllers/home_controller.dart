@@ -1,20 +1,21 @@
+import 'package:book_store/core/logging/app_log.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/constants/app_texts.dart';
-import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/local/services/bundled_content_seeder.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
-import 'package:book_store/features/book_details/presentation/arguments/book_details_args.dart';
+import 'package:book_store/features/catalog/application/catalog_service.dart';
 import 'package:book_store/features/chapter_reader/presentation/arguments/chapter_reader_args.dart';
 import 'package:book_store/features/main_navigation/controllers/main_navigation_controller.dart';
 import 'package:book_store/features/home/domain/entities/continue_reading.dart';
 import 'package:book_store/routes/app_routes.dart';
-import 'package:flutter/material.dart';
+import 'package:book_store/features/reader/screens/pdf_reader_screen.dart';
 import 'package:get/get.dart';
 
 class HomeController extends GetxController {
@@ -24,8 +25,13 @@ class HomeController extends GetxController {
   final ReadingProgressService _progressService =
       Get.find<ReadingProgressService>();
 
-  final books = <LocalBook>[].obs;
-  final continueReading = Rxn<ContinueReading>();
+  CatalogService get catalog => Get.find<CatalogService>();
+  RxList<LocalBook> get books => catalog.books;
+  final readingHistory = <ContinueReading>[].obs;
+  final historyHasMore = false.obs;
+  final historyLoading = false.obs;
+  int _historyLimit = 6;
+  int _historyRequest = 0;
   final isLoading = true.obs;
   final errorMessage = Rxn<String>();
   final isOffline = false.obs;
@@ -36,39 +42,16 @@ class HomeController extends GetxController {
   final showMoreBooksHint = false.obs;
   RxBool get offlineMode => _settings.offlineMode;
   final downloadingBookId = Rxn<String>();
-  final downloadedBooks = <String, bool>{}.obs;
-  final bookProgress = <String, double>{}.obs;
-  final bookFavorites = <String, bool>{}.obs;
-  
-  /// Set of book IDs currently in the download queue (for batch downloads).
-  final queuedBookIds = <String>{}.obs;
-  
-  /// The book ID currently being downloaded (for UI display).
-  final currentDownloadingBookId = Rxn<String>();
-  
-  /// Calculates which books have chapters currently in the download queue.
-  /// This is used to show loading indicators for partially downloaded books.
-  RxSet<String> get booksWithQueuedChapters {
-    final bookIdSet = <String>{};
-    for (final chapterId in _syncManager.queuedChapterIds) {
-      // We need to get the book ID for each queued chapter
-      unawaited(_getBookIdForChapter(chapterId).then((bookId) {
-        if (bookId != null) {
-          bookIdSet.add(bookId);
-        }
-      }).catchError((e) {
-        debugPrint('HomeController.booksWithQueuedChapters error: $e');
-      }));
-    }
-    return bookIdSet.obs;
-  }
+  RxMap<String, bool> get downloadedBooks => catalog.downloadedBooks;
+  RxMap<String, double> get bookProgress => catalog.bookProgress;
+  RxMap<String, bool> get bookFavorites => catalog.bookFavorites;
 
   Worker? _offlineModeWorker;
   Worker? _autoDownloadWorker;
   Worker? _catalogSyncWorker;
   Worker? _selectedIndexWorker;
-  Worker? _downloadQueueWorker;
   StreamSubscription<ReadingProgressUpdate>? _progressSubscription;
+  StreamSubscription<String>? _downloadSubscription;
   @override
   Future<void> onInit() async {
     super.onInit();
@@ -76,7 +59,6 @@ class HomeController extends GetxController {
     _bindSettingWorkers();
     _bindReactiveListeners();
     _bindTabWorker();
-    _bindDownloadQueueWorker();
 
     // Instead of calling onInit(), just refresh favorites
     ever(_bookRepository.favoriteVersion, (_) => _refreshFavorites());
@@ -84,13 +66,9 @@ class HomeController extends GetxController {
 
   Future<void> _refreshFavorites() async {
     try {
-      final favorites = <String, bool>{};
-      for (final book in books) {
-        favorites[book.id] = await _bookRepository.isBookFavorite(book.id);
-      }
-      bookFavorites.assignAll(favorites);
+      await catalog.refresh(offlineOnly: _settings.offlineMode.value);
     } catch (e) {
-      debugPrint('HomeController._refreshFavorites error: $e');
+      AppLog.error('homecontroller_refreshfavorites_error', e);
     }
   }
 
@@ -108,98 +86,29 @@ class HomeController extends GetxController {
   }
 
   void _bindReactiveListeners() {
+    _downloadSubscription = _syncManager.completedDownloads.listen(
+      (bookId) => unawaited(_refreshDownloadedBook(bookId)),
+    );
     _catalogSyncWorker = ever(
       _syncManager.lastCatalogSyncAt,
       (_) => loadBooks(silent: true),
     );
     _progressSubscription = _progressService.progressUpdates.listen(
       _onProgressUpdate,
-      onError: (e) => debugPrint('HomeController progress stream error: $e'),
+      onError: (e) => AppLog.error('homecontroller_progress_stream_error', e),
     );
   }
 
   void _bindTabWorker() {
     try {
       final mainNav = Get.find<MainNavigationController>();
-      _selectedIndexWorker = ever(
-        mainNav.selectedIndex,
-        (index) {
-          if (index == 0) {
-            refreshContinueReading();
-          }
-        },
-      );
+      _selectedIndexWorker = ever(mainNav.selectedIndex, (index) {
+        if (index == 0) {
+          refreshContinueReading();
+        }
+      });
     } catch (_) {
       // Main navigation may not be available in all environments.
-    }
-  }
-
-  /// Binds a worker to listen for changes in the SyncManager's download queue
-  /// and updates the UI state accordingly.
-  void _bindDownloadQueueWorker() {
-    _downloadQueueWorker = ever(
-      _syncManager.queuedChapterIds,
-      (_) {
-        // Update queued book IDs based on which books have chapters in the queue
-        final queuedBookIdSet = <String>{};
-        for (final chapterId in _syncManager.queuedChapterIds) {
-          // We need to get the book ID for each queued chapter
-          // This is a simplified approach - in practice you might want to cache this
-          unawaited(_getBookIdForChapter(chapterId).then((bookId) {
-            if (bookId != null) {
-              queuedBookIds.add(bookId);
-            }
-          }).catchError((e) {
-            debugPrint('HomeController._bindDownloadQueueWorker error: $e');
-          }));
-        }
-        // Update current downloading book ID
-        final currentChapterId = _syncManager.currentDownloadingChapterId.value;
-        if (currentChapterId != null) {
-          unawaited(_getBookIdForChapter(currentChapterId).then((bookId) {
-            currentDownloadingBookId.value = bookId;
-          }).catchError((e) {
-            debugPrint('HomeController._bindDownloadQueueWorker error: $e');
-          }));
-        } else {
-          currentDownloadingBookId.value = null;
-        }
-        
-        // Also observe chapterDownloadProgress for individual chapter downloads
-        // This ensures books with partially downloaded chapters show loading indicator
-      },
-    );
-    
-    // Also observe chapterDownloadProgress changes
-    ever(
-      _syncManager.chapterDownloadProgress,
-      (_) {
-        // Update queuedBookIds and currentDownloadingBookId based on chapter progress
-        final bookIdSet = <String>{};
-        for (final entry in _syncManager.chapterDownloadProgress.entries) {
-          if (entry.value > 0 && entry.value < 1.0) {
-            unawaited(_getBookIdForChapter(entry.key).then((bookId) {
-              if (bookId != null) {
-                bookIdSet.add(bookId);
-              }
-            }).catchError((e) {
-              debugPrint('HomeController.chapterDownloadProgress observer error: $e');
-            }));
-          }
-        }
-        // Add these books to queuedBookIds so they show loading indicator
-        queuedBookIds.addAll(bookIdSet);
-      },
-    );
-  }
-
-  Future<String?> _getBookIdForChapter(String chapterId) async {
-    try {
-      final chapter = await _bookRepository.getChapter(chapterId);
-      return chapter?.bookId;
-    } catch (e) {
-      debugPrint('HomeController._getBookIdForChapter error: $e');
-      return null;
     }
   }
 
@@ -209,8 +118,8 @@ class HomeController extends GetxController {
     _autoDownloadWorker?.dispose();
     _catalogSyncWorker?.dispose();
     _selectedIndexWorker?.dispose();
-    _downloadQueueWorker?.dispose();
     await _progressSubscription?.cancel();
+    await _downloadSubscription?.cancel();
     super.onClose();
   }
 
@@ -228,121 +137,118 @@ class HomeController extends GetxController {
       }
       final offlineOnly = _settings.offlineMode.value;
 
-      final loadedBooks = await _bookRepository.getBooks();
-      final cont = await _loadContinueReading();
-      final downloaded = <String, bool>{};
-      final progress = <String, double>{};
-      final favorites = <String, bool>{};
-
-      for (final book in loadedBooks) {
-        downloaded[book.id] = await _isBookDownloaded(book);
-        progress[book.id] = await _bookRepository.getBookProgressPercent(
-          book.id,
-        );
-        favorites[book.id] = await _bookRepository.isBookFavorite(book.id);
-      }
-
-      final booksToShow = offlineOnly
-          ? loadedBooks.where((book) => downloaded[book.id] == true).toList()
-          : loadedBooks;
-
-      books.value = booksToShow;
+      final loadedBooks = await catalog.refresh(offlineOnly: offlineOnly);
+      await refreshContinueReading();
       _updateMoreBooksHint(loadedBooks);
-      continueReading.value = cont;
-      downloadedBooks.assignAll(downloaded);
-      bookProgress.assignAll(progress);
-      bookFavorites.assignAll(favorites);
       if (!silent) isLoading.value = false;
     } catch (e) {
       if (!silent) {
         isLoading.value = false;
         errorMessage.value = 'Failed to load books: $e';
       }
-      debugPrint('HomeController.loadBooks error: $e');
+      AppLog.error('homecontroller_loadbooks_error', e);
     }
   }
 
   void _updateMoreBooksHint(List<LocalBook> loadedBooks) {
     final bundledIds = BundledContentSeeder.bundledBookIds;
-    showMoreBooksHint.value = loadedBooks.isNotEmpty &&
+    showMoreBooksHint.value =
+        loadedBooks.isNotEmpty &&
         bundledIds.isNotEmpty &&
         loadedBooks.every((book) => bundledIds.contains(book.id));
   }
 
-  /// Manual "Check for Books" action from the empty state. Verifies
-  /// connectivity first and shows a friendly message when offline.
+  /// Manual refresh always requests the configured catalog when online mode is enabled.
   Future<void> checkForBooks() async {
     if (isCheckingForBooks.value) return;
+    if (_settings.offlineMode.value) {
+      SnackbarHelper.show(AppTexts.homeNoInternetMessage);
+      return;
+    }
     isCheckingForBooks.value = true;
     try {
-      final online = await _syncManager.isOnline();
-      isOffline.value = !online;
-      if (!online) {
-        SnackbarHelper.show(AppTexts.homeNoInternetMessage);
-        return;
-      }
-
       await _syncManager.syncCatalog();
-      await loadBooks();
+      isOffline.value = false;
+      await loadBooks(silent: true);
     } catch (e) {
       SnackbarHelper.show(AppTexts.homeRefreshCatalogError);
-      debugPrint('HomeController.checkForBooks error: $e');
+      AppLog.error('homecontroller_checkforbooks_error', e);
     } finally {
       isCheckingForBooks.value = false;
     }
   }
 
   Future<bool> _isBookDownloaded(LocalBook book) async {
+    if (book.type == LocalBookType.pdf) {
+      final current = await _bookRepository.getBook(book.id);
+      return current?.localPdfPath != null;
+    }
     final chapters = await _bookRepository.getChapters(book.id);
     return chapters.isNotEmpty && chapters.every((c) => c.isDownloaded);
   }
 
-  int _toInt(dynamic value) {
-    if (value == null) return 0;
-    if (value is int) return value;
-    if (value is double) return value.toInt();
-    return int.tryParse(value.toString()) ?? 0;
-  }
-
-  Future<ContinueReading?> _loadContinueReading() async {
-    final progress = await _bookRepository.getLastReadingProgress();
-    if (progress == null) return null;
-
-    final bookId = progress['book_id']?.toString();
-    final chapterId = progress['chapter_id']?.toString();
-    if (bookId == null || chapterId == null) return null;
-
-    final book = await _bookRepository.getBook(bookId);
-    final chapter = await _bookRepository.getChapter(chapterId);
-    if (book == null || chapter == null || !chapter.isDownloaded) return null;
-
-    return ContinueReading(
-      book: book,
-      chapter: chapter,
-      pageIndex: _toInt(progress['last_page_index']),
-      positionMs: _toInt(progress['last_position_ms']),
-    );
+  Future<void> _refreshDownloadedBook(String bookId) async {
+    try {
+      final book = await _bookRepository.getBook(bookId);
+      if (book != null) {
+        downloadedBooks[bookId] = await _isBookDownloaded(book);
+      }
+    } catch (error) {
+      AppLog.error('could_not_refresh_downloaded_book', error);
+    }
   }
 
   void _onProgressUpdate(ReadingProgressUpdate update) {
     // Update the affected book's progress instantly.
     bookProgress[update.bookId] = update.bookProgressPercent;
 
-    // If the currently shown "continue reading" book changed, refresh it.
-    final cont = continueReading.value;
-    if (cont != null && cont.book.id == update.bookId) {
-      refreshContinueReading();
-    }
+    unawaited(refreshContinueReading());
   }
 
   Future<void> refreshContinueReading() async {
-    final updated = await _loadContinueReading();
-    if (updated != null) {
-      continueReading.value = updated;
-      // Ensure the progress map reflects the latest value as well.
-      bookProgress[updated.book.id] = await _bookRepository
-          .getBookProgressPercent(updated.book.id);
+    final request = ++_historyRequest;
+    try {
+      final rows = <Map<String, Object?>>[];
+      while (rows.length <= _historyLimit) {
+        final remaining = _historyLimit + 1 - rows.length;
+        final size = remaining > 100 ? 100 : remaining;
+        final page = await _bookRepository.getReadingHistory(
+          limit: size,
+          offset: rows.length,
+        );
+        if (request != _historyRequest || isClosed) return;
+        rows.addAll(page);
+        if (page.length < size) break;
+      }
+      if (request != _historyRequest || isClosed) return;
+      readingHistory.assignAll(
+        rows.take(_historyLimit).map(ContinueReading.fromRow),
+      );
+      historyHasMore.value = rows.length > _historyLimit;
+    } catch (error) {
+      AppLog.error('could_not_load_reading_history', error);
     }
+  }
+
+  Future<void> expandReadingHistory() async {
+    if (historyLoading.value) return;
+    historyLoading.value = true;
+    try {
+      _historyLimit = _historyLimit < 50 ? 50 : _historyLimit + 50;
+      await refreshContinueReading();
+    } finally {
+      historyLoading.value = false;
+    }
+  }
+
+  Future<void> showReadingHistory() async {
+    if (_historyLimit < 50) _historyLimit = 50;
+    await refreshContinueReading();
+  }
+
+  Future<void> removeFromReadingHistory(ContinueReading entry) async {
+    await _bookRepository.removeReadingHistory(entry.book.id);
+    await refreshContinueReading();
   }
 
   Future<void> autoSync() async {
@@ -368,73 +274,57 @@ class HomeController extends GetxController {
   }
 
   Future<void> downloadBook(LocalBook book) async {
-    // Add to queue if another book download is in progress
-    if (currentDownloadingBookId.value != null && 
-        currentDownloadingBookId.value != book.id) {
-      if (!queuedBookIds.contains(book.id)) {
-        queuedBookIds.add(book.id);
-      }
-      // The download will be handled by the queue worker
-      return;
-    }
-    
-    currentDownloadingBookId.value = book.id;
-    try {
-      await _syncManager.downloadBook(book.id);
-      await loadBooks();
-      SnackbarHelper.show(AppTexts.homeBookDownloaded(book.title));
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
-    } catch (e) {
-      SnackbarHelper.show(AppTexts.homeDownloadFailed);
-    } finally {
-      currentDownloadingBookId.value = null;
-      queuedBookIds.remove(book.id);
-      // Process next queued book download if available
-      _processNextQueuedBookDownload();
-    }
-  }
-
-  /// Processes the next book in the download queue.
-  void _processNextQueuedBookDownload() {
-    if (queuedBookIds.isEmpty) return;
-    
-    final nextBookId = queuedBookIds.first;
-    queuedBookIds.remove(nextBookId);
-    
-    // Find the book and trigger its download
-    final nextBook = books.firstWhere(
-      (b) => b.id == nextBookId,
-      orElse: () => throw Exception('Book $nextBookId not found'),
-    );
-    
-    unawaited(downloadBook(nextBook).catchError((e) {
-      debugPrint('HomeController._processNextQueuedBookDownload error: $e');
-    }));
+    await catalog.downloadBook(book);
   }
 
   Future<void> toggleBookFavorite(LocalBook book) async {
-    final newValue = !(bookFavorites[book.id] ?? false);
-    await _bookRepository.setBookFavorite(book.id, newValue);
-    bookFavorites[book.id] = newValue;
+    await catalog.toggleFavorite(book);
   }
 
   void openBook(LocalBook book) {
-    Get.toNamed(Routes.bookDetails, arguments: BookDetailsArgs(book: book));
+    catalog.openBook(book);
   }
 
-  void openContinueReading() {
-    final cont = continueReading.value;
-    if (cont == null) return;
-
-    Get.toNamed(
-      Routes.chapterReader,
-      arguments: ChapterReaderArgs(
-        book: cont.book,
-        chapter: cont.chapter,
-        initialPageIndex: cont.pageIndex,
-        initialPositionMs: cont.positionMs,
-      ),
-    );
+  Future<void> openContinueReading(ContinueReading entry) async {
+    try {
+      if (entry.isPdf) {
+        final path = entry.book.localPdfPath;
+        if (path == null || !await File(path).exists()) {
+          openBook(entry.book);
+          return;
+        }
+        await Get.toNamed(
+          Routes.pdfReader,
+          arguments: PdfReaderArgs(
+            bookId: entry.book.id,
+            pdfPath: path,
+            initialPage: entry.pageIndex,
+          ),
+        );
+      } else {
+        final id = entry.chapterId;
+        final chapter = id == null
+            ? null
+            : await _bookRepository.getChapter(id);
+        if (chapter == null ||
+            !chapter.isDownloaded ||
+            chapter.bookId != entry.book.id) {
+          openBook(entry.book);
+          return;
+        }
+        await Get.toNamed(
+          Routes.chapterReader,
+          arguments: ChapterReaderArgs(
+            book: entry.book,
+            chapter: chapter,
+            initialPageIndex: entry.pageIndex,
+            initialPositionMs: entry.positionMs,
+            initialProgress: entry.scrollFraction,
+          ),
+        );
+      }
+    } finally {
+      await refreshContinueReading();
+    }
   }
 }

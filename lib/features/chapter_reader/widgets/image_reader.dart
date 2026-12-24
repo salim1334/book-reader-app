@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:book_store/core/constants/app_enums.dart';
 import 'package:book_store/core/constants/app_texts.dart';
+import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/chapter_reader_controller.dart';
 import 'package:book_store/features/chapter_reader/controllers/image_reader_controller.dart';
@@ -25,7 +26,31 @@ class ImageReader extends GetView<ImageReaderController> {
       final media = controller.media.value;
 
       if (media == null || media.images.isEmpty) {
-        return const Center(child: Text(AppTexts.imageReaderNoImages));
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.image_not_supported_outlined, size: 48),
+                const SizedBox(height: 12),
+                Text(
+                  UiCopy.text(
+                    context,
+                    'Chapter pages could not be loaded. Check your connection and retry.',
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: controller.reload,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(UiCopy.text(context, 'Retry')),
+                ),
+              ],
+            ),
+          ),
+        );
       }
 
       final total = media.images.length;
@@ -34,7 +59,8 @@ class ImageReader extends GetView<ImageReaderController> {
 
       final immersive = chapterController.isImmersiveMode.value;
 
-      final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+      final isLandscape =
+          MediaQuery.of(context).orientation == Orientation.landscape;
 
       final settings = Get.find<SettingsRepository>();
       final scrollDirection = settings.imagePageVerticalScroll.value
@@ -69,7 +95,9 @@ class ImageReader extends GetView<ImageReaderController> {
               final pageController = controller.getPhotoController(index);
 
               return PhotoViewGalleryPageOptions(
-                imageProvider: FileImage(File(media.images[index])),
+                imageProvider: media.images[index].startsWith('assets/')
+                    ? AssetImage(media.images[index])
+                    : FileImage(File(media.images[index])),
 
                 controller: pageController.photoController,
 
@@ -86,76 +114,67 @@ class ImageReader extends GetView<ImageReaderController> {
             },
           ),
 
-          if (scrollDirection == Axis.horizontal)
-            ...[
-              if (controller.currentPageIndex.value > 0)
-                Positioned(
-                  left: 12,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: IconButton(
-                      iconSize: 40,
-                      onPressed: controller.previousPage,
-                      icon: const Icon(
-                        Icons.chevron_left,
-                        color: Colors.grey,
-                      ),
+          if (scrollDirection == Axis.horizontal) ...[
+            if (controller.currentPageIndex.value > 0)
+              Positioned(
+                left: 12,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: IconButton(
+                    iconSize: 40,
+                    onPressed: controller.previousPage,
+                    icon: const Icon(Icons.chevron_left, color: Colors.grey),
+                  ),
+                ),
+              ),
+            if (controller.currentPageIndex.value < total - 1)
+              Positioned(
+                right: 12,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: IconButton(
+                    iconSize: 40,
+                    onPressed: controller.nextPage,
+                    icon: const Icon(Icons.chevron_right, color: Colors.grey),
+                  ),
+                ),
+              ),
+          ] else ...[
+            if (controller.currentPageIndex.value > 0)
+              Positioned(
+                top: 60,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: IconButton(
+                    iconSize: 40,
+                    onPressed: controller.previousPage,
+                    icon: const Icon(
+                      Icons.keyboard_arrow_up,
+                      color: Colors.grey,
                     ),
                   ),
                 ),
-              if (controller.currentPageIndex.value < total - 1)
-                Positioned(
-                  right: 12,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: IconButton(
-                      iconSize: 40,
-                      onPressed: controller.nextPage,
-                      icon: const Icon(
-                        Icons.chevron_right,
-                        color: Colors.grey,
-                      ),
+              ),
+            if (controller.currentPageIndex.value < total - 1)
+              Positioned(
+                bottom: 60,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: IconButton(
+                    iconSize: 40,
+                    onPressed: controller.nextPage,
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down,
+                      color: Colors.grey,
                     ),
                   ),
                 ),
-            ]
-          else
-            ...[
-              if (controller.currentPageIndex.value > 0)
-                Positioned(
-                  top: 60,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: IconButton(
-                      iconSize: 40,
-                      onPressed: controller.previousPage,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_up,
-                        color: Colors.grey,
-                      ),
-                    ),
-                  ),
-                ),
-              if (controller.currentPageIndex.value < total - 1)
-                Positioned(
-                  bottom: 60,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: IconButton(
-                      iconSize: 40,
-                      onPressed: controller.nextPage,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down,
-                        color: Colors.grey,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+              ),
+          ],
 
           if (!immersive)
             Positioned(

@@ -1,0 +1,1 @@
+ C:\\Users\\WINDOWS1\\Desktop\\Salim_Dev\\book_reader\\mobile_app\\.dart_tool\\flutter_build\\3d969ceb518aae897767351e69f752ac\\native_assets.json: 

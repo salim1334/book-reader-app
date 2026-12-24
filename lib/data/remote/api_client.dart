@@ -1,4 +1,5 @@
 import 'package:book_store/core/config/app_config.dart';
+import 'package:book_store/core/logging/app_log.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -30,17 +31,15 @@ class ApiClient {
       InterceptorsWrapper(
         onRequest: (options, handler) {
           if (kDebugMode) {
-            debugPrint('➡️ ${options.method} ${options.uri}');
-          }
-          if (AppConfig.apiKey.isNotEmpty) {
-            options.headers['x-api-key'] = AppConfig.apiKey;
+            final uri = options.uri;
+            debugPrint('API ${options.method} ${uri.origin}${uri.path}');
           }
           return handler.next(options);
         },
         onError: (e, handler) {
           if (kDebugMode) {
-            debugPrint('❌ ${e.requestOptions.uri}: ${e.message}');
-            debugPrint('Response: ${e.response?.data}');
+            AppLog.error('http.request_failed', e);
+            debugPrint('API request failed: ${e.type.name}, status=${e.response?.statusCode ?? 'none'}');
           }
           return handler.next(e);
         },

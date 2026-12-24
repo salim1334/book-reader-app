@@ -1,70 +1,62 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/core/utils/asset_url.dart';
 import 'package:book_store/data/remote/api_client.dart';
+import 'package:book_store/data/remote/asset_transfer_client.dart';
+import 'package:book_store/data/remote/asset_cleanup_service.dart';
+import 'package:book_store/data/remote/download_scheduler.dart';
 import 'package:dio/dio.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// Manages downloading remote media files to device storage.
+/// Downloads assets to app storage. Incomplete files use a .part suffix and
+/// are published to the destination only after a successful transfer.
 class DownloadManager {
-  final ApiClient _client = ApiClient.instance;
+  DownloadManager({Dio? dio, Future<Directory> Function()? documentsDirectory})
+    : _dioOverride = dio,
+      _documentsDirectory =
+          documentsDirectory ?? getApplicationDocumentsDirectory;
 
-  /// Returns a local file path where the asset should be stored.
+  final Dio? _dioOverride;
+  final Future<Directory> Function() _documentsDirectory;
+  Dio get _dio => _dioOverride ?? ApiClient.instance.dio;
+
+  final _slots = DownloadScheduler(2);
+  final _jobs = <String, _DownloadJob>{};
+  final _deletingBooks = <String>{};
+  bool _clearing = false;
+
+  late final AssetCleanupService _cleanup = AssetCleanupService(
+    _documentsDirectory,
+  );
+  String _segment(String value) => AssetCleanupService.segment(value);
+
   Future<String> _localPath(
     String assetType,
     String bookId,
     String chapterId,
     String remotePath,
   ) async {
-    final dir = await getApplicationDocumentsDirectory();
+    final root = await _documentsDirectory();
+    final uri = Uri.parse(remotePath);
+    final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
     final folder = Directory(
-      '${dir.path}/downloads/$assetType/$bookId/$chapterId',
+      p.join(
+        root.path,
+        'downloads',
+        _segment(assetType),
+        _segment(bookId),
+        _segment(chapterId),
+      ),
     );
-    if (!folder.existsSync()) {
-      await folder.create(recursive: true);
-    }
-    final fileName = remotePath.split('/').last;
-    return '${folder.path}/$fileName';
+    return p.join(folder.path, _segment(name));
   }
 
-  Future<void> _deleteIfEmpty(File file) async {
-    if (file.existsSync()) {
-      if (file.lengthSync() == 0) {
-        await file.delete();
-      }
-    }
-  }
-
-  Future<void> _safeDelete(File file) async {
-    if (file.existsSync()) {
-      await file.delete();
-    }
-  }
-
-  /// Tries to get the expected file size from the server without downloading
-  /// the body. Returns `null` if the server does not report it.
-  Future<int?> _fetchContentLength(
-    String url, {
-    CancelToken? cancelToken,
-  }) async {
-    try {
-      final response = await _client.dio.head(
-        url,
-        cancelToken: cancelToken,
-      );
-      final header = response.headers.value('content-length');
-      if (header != null) return int.tryParse(header);
-    } catch (_) {
-      // Fall back to re-download if the server does not support HEAD.
-    }
-    return null;
-  }
-
-  /// Downloads an asset from a remote path and returns the local path.
-  /// The remotePath is expected to be a relative path such as
-  /// `/uploads/images/{bookId}/{chapterId}/{fileName}`.
+  /// Shares transfers targeting the same file and limits all asset requests
+  /// through this manager to two concurrent downloads.
   Future<String> downloadAsset({
     required String assetType,
     required String bookId,
@@ -73,66 +65,81 @@ class DownloadManager {
     void Function(int received, int total)? onProgress,
     CancelToken? cancelToken,
   }) async {
-    final localFilePath = await _localPath(assetType, bookId, chapterId, remotePath);
-    final localFile = File(localFilePath);
-
-    await _deleteIfEmpty(localFile);
-
-    final url = resolveAssetUrl(remotePath);
-
-    if (localFile.existsSync()) {
-      final expectedSize = await _fetchContentLength(
-        url,
-        cancelToken: cancelToken,
-      );
-      final actualSize = localFile.lengthSync();
-      if (expectedSize == null) {
-        // Cannot verify: re-download to be safe.
-        await _safeDelete(localFile);
-      } else if (actualSize == expectedSize) {
-        return localFilePath;
-      } else {
-        await _safeDelete(localFile);
+    if (_clearing || _deletingBooks.contains(bookId)) {
+      throw StateError('Book is being deleted');
+    }
+    final path = await _localPath(assetType, bookId, chapterId, remotePath);
+    if (_clearing || _deletingBooks.contains(bookId)) {
+      throw StateError('Book is being deleted');
+    }
+    final existing = _jobs[path];
+    if (existing != null) {
+      if (existing.remotePath != remotePath) {
+        throw StateError('Conflicting downloads for the same file');
+      }
+      if (onProgress != null) existing.listeners.add(onProgress);
+      try {
+        return await _waitForJob(existing.future, cancelToken);
+      } finally {
+        if (onProgress != null) existing.listeners.remove(onProgress);
       }
     }
-    try {
-      final response = await _client.dio.download(
-        url,
-        localFilePath,
-        cancelToken: cancelToken,
-        onReceiveProgress: (received, total) {
-          if (total != -1) {
-            onProgress?.call(received, total);
-          }
-        },
-      );
 
-      if (response.statusCode != null &&
-          response.statusCode! >= 200 &&
-          response.statusCode! < 300) {
-        // Guard against 0-byte or unexpectedly small writes.
-        if (!localFile.existsSync() || localFile.lengthSync() == 0) {
-          await _safeDelete(localFile);
-          throw Exception('Downloaded file is empty: $remotePath');
-        }
-        return localFilePath;
+    final job = _DownloadJob(bookId, remotePath);
+    if (onProgress != null) job.listeners.add(onProgress);
+    if (cancelToken != null) {
+      if (cancelToken.isCancelled) {
+        job.token.cancel(cancelToken.cancelError);
+      } else {
+        cancelToken.whenCancel.then((error) {
+          if (!job.finished) job.token.cancel(error);
+        });
       }
+    }
+    _jobs[path] = job;
+    job.future = _runJob(path, remotePath, job);
+    return job.future;
+  }
 
-      await _safeDelete(localFile);
-      throw Exception('Failed to download $remotePath: ${response.statusCode}');
-    } catch (e) {
-      await _safeDelete(localFile);
-      if (_isStorageFullError(e)) {
-        throw const StorageFullException(
-          AppTexts.storageFullMessage,
-        );
+  Future<String> _waitForJob(Future<String> future, CancelToken? token) {
+    if (token == null) return future;
+    if (token.isCancelled) return Future.error(token.cancelError!);
+    return Future.any([
+      future,
+      token.whenCancel.then<String>((error) => throw error),
+    ]);
+  }
+
+  Future<String> _runJob(
+    String path,
+    String remotePath,
+    _DownloadJob job,
+  ) async {
+    var acquired = false;
+    try {
+      await _slots.acquire(job.token);
+      acquired = true;
+      if (job.token.isCancelled) throw job.token.cancelError!;
+      await Directory(p.dirname(path)).create(recursive: true);
+      final url =
+          remotePath.startsWith('https://') || remotePath.startsWith('http://')
+          ? remotePath
+          : resolveAssetUrl(remotePath);
+      return await AssetTransferClient(
+        _dio,
+      ).download(path, url, job.token, job.progress);
+    } catch (error) {
+      if (_isStorageFullError(error)) {
+        throw const StorageFullException(AppTexts.storageFullMessage);
       }
       rethrow;
+    } finally {
+      job.finished = true;
+      _jobs.remove(path);
+      if (acquired) _slots.release();
     }
   }
 
-  /// Returns true if [error] indicates the write failed because the device is
-  /// out of storage space. This covers common OS error strings and error codes.
   bool _isStorageFullError(Object error) {
     final text = error.toString().toLowerCase();
     const patterns = [
@@ -142,59 +149,86 @@ class DownloadManager {
       'disk full',
       'insufficient storage',
       'enospc',
-      'error 112', // windows error_disk_full
+      'error 112',
     ];
-    for (final pattern in patterns) {
-      if (text.contains(pattern)) return true;
-    }
-
+    if (patterns.any(text.contains)) return true;
     final underlying = error is DioException ? error.error : null;
-    if (underlying != null) return _isStorageFullError(underlying);
-    return false;
+    return underlying != null && _isStorageFullError(underlying);
   }
 
-  Future<void> deleteAsset(String localPath) async {
-    final file = File(localPath);
-    if (file.existsSync()) {
-      await file.delete();
-    }
-  }
+  Future<void> deleteAsset(String localPath) => _cleanup.deleteAsset(localPath);
 
-  /// Deletes all downloaded assets for a single book.
+  Future<void> deleteBookPartials(String bookId, {String? chapterId}) =>
+      _cleanup.deleteBookPartials(bookId, chapterId: chapterId);
+
+  /// Cancels active transfers for the book before removing every asset type.
   Future<void> deleteBookAssets(String bookId) async {
-    final dir = await getApplicationDocumentsDirectory();
-    for (final type in ['images', 'audio']) {
-      final folder = Directory('${dir.path}/downloads/$type/$bookId');
-      if (folder.existsSync()) {
-        await folder.delete(recursive: true);
+    _segment(bookId);
+    if (_clearing) throw StateError('Download cleanup already in progress');
+    if (!_deletingBooks.add(bookId)) {
+      throw StateError('Book deletion already in progress');
+    }
+    try {
+      final jobs = _jobs.values.where((job) => job.bookId == bookId).toList();
+      for (final job in jobs) {
+        job.token.cancel('Book deleted');
       }
-    }
-  }
-
-  /// Deletes the entire downloaded media directory.
-  Future<void> clearDownloads() async {
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory('${dir.path}/downloads');
-    if (folder.existsSync()) {
-      await folder.delete(recursive: true);
-    }
-  }
-
-  Future<void> deleteChapterAssets(String chapterId) async {
-    final dir = await getApplicationDocumentsDirectory();
-    for (final type in ['images', 'audio']) {
-      final folder = Directory('${dir.path}/downloads/$type');
-      if (folder.existsSync()) {
-        final subfolders = folder.listSync();
-        for (final subfolder in subfolders) {
-          if (subfolder is Directory) {
-            final chapterFolder = Directory('${subfolder.path}/$chapterId');
-            if (chapterFolder.existsSync()) {
-              await chapterFolder.delete(recursive: true);
-            }
+      await Future.wait(
+        jobs.map((job) async {
+          try {
+            await job.future;
+          } catch (_) {
+            /* Transfer stopped. */
           }
-        }
+        }),
+      );
+      await _cleanup.deleteBook(bookId);
+    } finally {
+      _deletingBooks.remove(bookId);
+    }
+  }
+
+  Future<void> clearDownloads() async {
+    if (_clearing || _deletingBooks.isNotEmpty) {
+      throw StateError('Download cleanup already in progress');
+    }
+    _clearing = true;
+    try {
+      final jobs = _jobs.values.toList();
+      for (final job in jobs) {
+        job.token.cancel('Downloads cleared');
       }
+      await Future.wait(
+        jobs.map((job) async {
+          try {
+            await job.future;
+          } catch (_) {
+            /* Transfer stopped. */
+          }
+        }),
+      );
+      await _cleanup.clear();
+    } finally {
+      _clearing = false;
+    }
+  }
+
+  Future<void> deleteChapterAssets(String chapterId) =>
+      _cleanup.deleteChapter(chapterId);
+}
+
+class _DownloadJob {
+  _DownloadJob(this.bookId, this.remotePath);
+  final String bookId;
+  final String remotePath;
+  final token = CancelToken();
+  final listeners = <void Function(int, int)>[];
+  late final Future<String> future;
+  bool finished = false;
+
+  void progress(int received, int total) {
+    for (final listener in List.of(listeners)) {
+      listener(received, total);
     }
   }
 }

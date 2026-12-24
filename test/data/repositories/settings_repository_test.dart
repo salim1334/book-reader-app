@@ -1,8 +1,6 @@
-import 'package:book_store/data/local/daos/settings_dao.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get/get.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/mocks.dart';

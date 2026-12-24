@@ -1,44 +1,27 @@
 import 'dart:async';
 
-import 'package:book_store/core/services/audio_player_service.dart';
-import 'package:book_store/core/utils/asset_url.dart';
+import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
+import 'package:book_store/data/local/services/bundled_page_source.dart';
+import 'package:book_store/data/local/services/local_image_page_resolver.dart';
+import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
-import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/chapter_reader_controller.dart';
 import 'package:book_store/features/chapter_reader/models/page_photo.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:photo_view/photo_view.dart';
 
-class PageTiming {
-  final int orderIndex;
-  final double? startSeconds;
-  final double? endSeconds;
-
-  const PageTiming({
-    required this.orderIndex,
-    this.startSeconds,
-    this.endSeconds,
-  });
-}
-
 class ImageMedia {
+  const ImageMedia({required this.images});
   final List<String> images;
-  final List<String> audio;
-  final List<PageTiming> timings;
-
-  const ImageMedia({
-    required this.images,
-    required this.audio,
-    required this.timings,
-  });
 }
 
 class ImageReaderController extends GetxController {
   final BookRepository _repository = Get.find<BookRepository>();
-  final AudioPlayerService _audio = Get.find<AudioPlayerService>();
-  final SettingsRepository _settings = Get.find<SettingsRepository>();
+  final BundledPageSource _bundledPages = BundledPageSource();
+  final LocalImagePageResolver _pageResolver = LocalImagePageResolver();
 
   late final ChapterReaderController _chapterReader =
       Get.find<ChapterReaderController>();
@@ -56,9 +39,8 @@ class ImageReaderController extends GetxController {
 
   final RxDouble currentScale = 1.0.obs;
 
-  Worker? _pageWorker;
-
   int _lastReportedPage = -1;
+  int _loadGeneration = 0;
 
   bool get _isImageBook => _chapterReader.book.type != LocalBookType.text;
 
@@ -92,9 +74,10 @@ class ImageReaderController extends GetxController {
   }
 
   Future<void> reload() async {
-    _pageWorker?.dispose();
+    final generation = ++_loadGeneration;
 
     pageController?.dispose();
+    pageController = null;
 
     for (final page in photoControllers.values) {
       page.dispose();
@@ -116,18 +99,17 @@ class ImageReaderController extends GetxController {
     }
 
     try {
-      await _initMedia();
-    } catch (e, stack) {
-      debugPrint('Image reader failed: $e');
-      debugPrintStack(stackTrace: stack);
+      await _initMedia(generation, _chapterReader.chapter.id);
+    } catch (e) {
+      AppLog.error('image_reader_failed', e);
     } finally {
-      isLoading.value = false;
+      if (generation == _loadGeneration) isLoading.value = false;
     }
   }
 
   @override
   void onClose() {
-    _pageWorker?.dispose();
+    _loadGeneration++;
 
     pageController?.dispose();
 
@@ -140,45 +122,11 @@ class ImageReaderController extends GetxController {
     super.onClose();
   }
 
-  Future<void> _initMedia() async {
-    final loadedMedia = await _loadMedia();
+  Future<void> _initMedia(int generation, String chapterId) async {
+    final loadedMedia = await _loadMedia(chapterId, generation);
+    if (isClosed || generation != _loadGeneration) return;
 
-    if (loadedMedia.audio.isNotEmpty) {
-      final artUri = coverArtUri(_chapterReader.book);
-
-      final sameChapter = _audio.isCurrentBookChapter(
-        _chapterReader.book,
-        _chapterReader.chapter,
-      );
-
-      if (!sameChapter) {
-        await _audio.playQueue(
-          AudioQueue(
-            items: [
-              AudioItem(
-                id: '${_chapterReader.book.id}_${_chapterReader.chapter.id}_0',
-                title: _chapterReader.chapter.title,
-                subtitle: _chapterReader.book.title,
-                path: loadedMedia.audio.first,
-                artUri: artUri,
-                book: _chapterReader.book,
-                chapter: _chapterReader.chapter,
-                initialPositionMs: _chapterReader.initialPositionMs,
-              ),
-            ],
-          ),
-          sourceTitle: _chapterReader.chapter.title,
-          sourceSubtitle: _chapterReader.book.title,
-          sourceArtUri: artUri,
-          initialSpeed: _settings.defaultSpeed.value,
-          autoPlay: _chapterReader.consumeShouldAutoPlayOnLoad(),
-        );
-      }
-    } else {
-      await _audio.stop();
-    }
-
-    final initialPage = _computeInitialPage(loadedMedia);
+    final initialPage = _chapterReader.initialPageIndex;
 
     final maxPage = loadedMedia.images.length - 1;
 
@@ -186,7 +134,9 @@ class ImageReaderController extends GetxController {
         ? 0
         : initialPage.clamp(0, maxPage);
 
-    pageController = PageController(initialPage: safePage);
+    if (loadedMedia.images.isNotEmpty) {
+      pageController = PageController(initialPage: safePage);
+    }
 
     currentPageIndex.value = safePage;
     _lastReportedPage = safePage;
@@ -197,68 +147,7 @@ class ImageReaderController extends GetxController {
 
     isLoading.value = false;
 
-    if (loadedMedia.timings.any(
-      (e) => e.startSeconds != null && e.endSeconds != null,
-    )) {
-      _pageWorker = interval(_audio.position, (position) {
-        _updateCurrentPage(position.inMilliseconds);
-      }, time: const Duration(milliseconds: 500));
-    }
-
     WidgetsBinding.instance.addPostFrameCallback((_) => _reportProgress());
-  }
-
-  int _computeInitialPage(ImageMedia media) {
-    if (media.timings.isEmpty) {
-      return _chapterReader.initialPageIndex;
-    }
-
-    return _pageIndexForSeconds(
-      _chapterReader.initialPositionMs / 1000,
-      media.timings,
-      fallback: _chapterReader.initialPageIndex,
-    );
-  }
-
-  void _updateCurrentPage(int ms) {
-    if (!_settings.autoScroll.value) return;
-
-    if (pageController == null) return;
-
-    if (!pageController!.hasClients) return;
-
-    final timings = media.value?.timings;
-
-    if (timings == null || timings.isEmpty) return;
-
-    final target = _pageIndexForSeconds(ms / 1000, timings, fallback: 0);
-
-    if (target != currentPageIndex.value) {
-      pageController!.animateToPage(
-        target,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeInOut,
-      );
-    }
-  }
-
-  int _pageIndexForSeconds(
-    double seconds,
-    List<PageTiming> timings, {
-    required int fallback,
-  }) {
-    for (var i = 0; i < timings.length; i++) {
-      final t = timings[i];
-
-      if (t.startSeconds != null &&
-          t.endSeconds != null &&
-          seconds >= t.startSeconds! &&
-          seconds <= t.endSeconds!) {
-        return i;
-      }
-    }
-
-    return fallback;
   }
 
   void onPageChanged(int index) {
@@ -297,50 +186,74 @@ class ImageReaderController extends GetxController {
     _chapterReader.updateProgress(progress);
   }
 
-  Future<ImageMedia> _loadMedia() async {
-    final imageRows = List<Map<String, dynamic>>.from(
-      await _repository.getChapterAssets(
-        _chapterReader.chapter.id,
-        assetType: 'IMAGE',
-      ),
-    );
+  Future<ImageMedia> _loadMedia(String chapterId, int generation) async {
+    final chapter = _chapterReader.chapter;
+    final bookId = chapter.bookId.isNotEmpty
+        ? chapter.bookId
+        : _chapterReader.book.id;
 
-    imageRows.sort((a, b) {
-      final aOrder = (a['sort_order'] as num?)?.toInt() ?? 0;
-
-      final bOrder = (b['sort_order'] as num?)?.toInt() ?? 0;
-
-      return aOrder.compareTo(bOrder);
-    });
-
-    final images = <String>[];
-
-    final timings = <PageTiming>[];
-
-    for (final row in imageRows) {
-      final path = row['file_path'] as String? ?? '';
-
-      if (path.isEmpty) continue;
-
-      images.add(path);
-
-      timings.add(
-        PageTiming(
-          orderIndex: (row['sort_order'] as int?) ?? 0,
-          startSeconds: (row['audio_start_time'] as num?)?.toDouble(),
-          endSeconds: (row['audio_end_time'] as num?)?.toDouble(),
-        ),
-      );
+    Future<List<String>> bundledPages({bool allowOlderVersion = false}) async {
+      try {
+        return await _bundledPages.pagesFor(
+          bookId: bookId,
+          chapterId: chapterId,
+          chapterVersion: chapter.version,
+          allowOlderVersion: allowOlderVersion,
+        );
+      } catch (error) {
+        AppLog.error('bundled_pages_unavailable', error);
+        return const [];
+      }
     }
 
-    final audioRows = await _repository.getChapterAssets(
-      _chapterReader.chapter.id,
-      assetType: 'AUDIO',
-    );
+    ImageMedia result(List<String> paths, String source) {
+      if (kDebugMode) {
+        debugPrint(
+          'ImageReader book=$bookId chapter=$chapterId '
+          'version=${chapter.version} source=$source pages=${paths.length}'
+          '${source == 'bundle' && paths.isNotEmpty ? ' first=${paths.first}' : ''}',
+        );
+      }
+      return ImageMedia(images: paths);
+    }
 
-    final audio = audioRows.map((e) => e['file_path'] as String).toList();
+    // Resolve packaged keys before touching SQLite or the network.
+    final packaged = await bundledPages();
+    if (packaged.isNotEmpty) return result(packaged, 'bundle');
+    if (generation != _loadGeneration) return const ImageMedia(images: []);
 
-    return ImageMedia(images: images, audio: audio, timings: timings);
+    var local = (paths: <String>[], complete: false);
+    try {
+      local = await _pageResolver.resolve(
+        await _repository.getChapterAssets(chapterId, assetType: 'IMAGE'),
+      );
+    } catch (error) {
+      AppLog.error('image_pages_database_failed', error);
+    }
+    if (local.complete) return result(local.paths, 'sqlite');
+
+    // A catalog update may have advanced the chapter version before its
+    // replacement pages were downloaded. Keep the packaged edition usable.
+    final olderPackaged = await bundledPages(allowOlderVersion: true);
+    if (olderPackaged.isNotEmpty) return result(olderPackaged, 'bundle');
+
+    if (generation == _loadGeneration && Get.isRegistered<SyncManager>()) {
+      try {
+        final sync = Get.find<SyncManager>();
+        if (await sync.isOnline() && generation == _loadGeneration) {
+          await sync.downloadChapter(chapterId);
+          if (generation != _loadGeneration) {
+            return const ImageMedia(images: []);
+          }
+          local = await _pageResolver.resolve(
+            await _repository.getChapterAssets(chapterId, assetType: 'IMAGE'),
+          );
+        }
+      } catch (error) {
+        AppLog.error('image_pages_recovery_failed', error);
+      }
+    }
+    return result(local.paths, local.paths.isEmpty ? 'unavailable' : 'partial');
   }
 
   void nextPage() {

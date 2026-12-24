@@ -3,17 +3,7 @@ import 'package:flutter/foundation.dart';
 abstract final class AppConfig {
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://admin.islamickitab.com/api/',
-  );
-
-  static const String authorId = String.fromEnvironment(
-    'AUTHOR_ID',
-    defaultValue: 'cmroh7yas000gbjo8apaz4lm3',
-  );
-
-  static const String apiKey = String.fromEnvironment(
-    'API_KEY',
-    defaultValue: 'your-shared-key',
+    defaultValue: 'http://localhost:3000/api/',
   );
 
   static const String appEnv = String.fromEnvironment(
@@ -24,28 +14,24 @@ abstract final class AppConfig {
   static bool get isDev => appEnv.toLowerCase() == 'development';
 
   static void validate() {
-    if (kDebugMode && apiKey.isEmpty) {
-      debugPrint(
-        'AppConfig: API_KEY is empty. Pass --dart-define=API_KEY=... when building.',
-      );
+    final uri = Uri.tryParse(apiBaseUrl);
+    if (kReleaseMode &&
+        (!const bool.hasEnvironment('API_BASE_URL') ||
+            uri == null ||
+            uri.scheme != 'https' ||
+            uri.host.isEmpty ||
+            uri.host == 'localhost' ||
+            uri.host == '::1' ||
+            uri.host.startsWith('127.') ||
+            uri.hasQuery ||
+            uri.hasFragment ||
+            uri.userInfo.isNotEmpty)) {
+      throw StateError('Release builds require a valid HTTPS API_BASE_URL.');
     }
-
-    if (kDebugMode && authorId.isEmpty) {
-      debugPrint(
-        'AppConfig: AUTHOR_ID is empty. Pass --dart-define=AUTHOR_ID=... when building.',
-      );
-    }
-
-    if (kDebugMode && apiBaseUrl == 'https://admin.islamickitab.com/api/') {
+    if (kDebugMode && !const bool.hasEnvironment('API_BASE_URL')) {
       debugPrint(
         'AppConfig: API_BASE_URL is still the placeholder. Pass --dart-define=API_BASE_URL=... when building.',
       );
     }
-  }
-
-  static String maskedApiKey() {
-    if (apiKey.length <= 4) return '****';
-
-    return '${apiKey.substring(0, 2)}****${apiKey.substring(apiKey.length - 2)}';
   }
 }

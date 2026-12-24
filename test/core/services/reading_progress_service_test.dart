@@ -29,7 +29,7 @@ void main() {
   });
 
   tearDown(() async {
-    await service.dispose();
+    service.onClose();
   });
 
   group('ReadingProgressService', () {

@@ -2,6 +2,7 @@ import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/core/utils/device/device_utils.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
+import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -13,12 +14,15 @@ class SettingsController extends GetxController {
 
   // ─── Theme ────────────────────────────────────────────────
   Rx<ThemeMode> get themeMode => _settingsRepository.themeMode;
+  Rx<Locale> get locale => _settingsRepository.locale;
+  Future<void> setLocale(Locale value) => _settingsRepository.setLocale(value);
 
   // ─── Reading Preferences ──────────────────────────────────
   RxString get fontSize => _settingsRepository.fontSize;
   RxDouble get fontSizeSlider => _settingsRepository.fontSizeScale;
   RxBool get autoScroll => _settingsRepository.autoScroll;
-  RxBool get imagePageVerticalScroll => _settingsRepository.imagePageVerticalScroll;
+  RxBool get imagePageVerticalScroll =>
+      _settingsRepository.imagePageVerticalScroll;
 
   // ─── Audio Settings ──────────────────────────────────────
   RxDouble get defaultSpeed => _settingsRepository.defaultSpeed;
@@ -58,19 +62,25 @@ class SettingsController extends GetxController {
       _settingsRepository.setImagePageVerticalScroll(value);
 
   // ─── Audio Settings ──────────────────────────────────────
-  void setDefaultSpeed(double value) => _settingsRepository.setDefaultSpeed(value);
+  void setDefaultSpeed(double value) =>
+      _settingsRepository.setDefaultSpeed(value);
 
-  void toggleAutoPlayNext(bool value) => _settingsRepository.setAutoPlayNext(value);
+  void toggleAutoPlayNext(bool value) =>
+      _settingsRepository.setAutoPlayNext(value);
 
   // ─── Library Preferences ─────────────────────────────────
-  void toggleOfflineMode(bool value) => _settingsRepository.setOfflineMode(value);
+  void toggleOfflineMode(bool value) =>
+      _settingsRepository.setOfflineMode(value);
 
-  void toggleAutoDownload(bool value) => _settingsRepository.setAutoDownload(value);
+  void toggleAutoDownload(bool value) =>
+      _settingsRepository.setAutoDownload(value);
 
   // ─── Notifications ────────────────────────────────────────
-  void toggleNotifyNewBooks(bool value) => _settingsRepository.setNotifyNewBooks(value);
+  void toggleNotifyNewBooks(bool value) =>
+      _settingsRepository.setNotifyNewBooks(value);
 
-  void toggleNotifyUpdates(bool value) => _settingsRepository.setNotifyUpdates(value);
+  void toggleNotifyUpdates(bool value) =>
+      _settingsRepository.setNotifyUpdates(value);
 
   Future<void> testNotification() async {
     final notificationService = Get.find<NotificationService>();
@@ -84,9 +94,7 @@ class SettingsController extends GetxController {
     final confirm = await Get.dialog<bool>(
       AlertDialog(
         title: const Text(AppTexts.settingsResetProgressDialogTitle),
-        content: const Text(
-          AppTexts.settingsResetProgressDialogBody,
-        ),
+        content: const Text(AppTexts.settingsResetProgressDialogBody),
         actions: [
           TextButton(
             onPressed: () => Get.back(result: false),
@@ -110,9 +118,7 @@ class SettingsController extends GetxController {
     final confirm = await Get.dialog<bool>(
       AlertDialog(
         title: const Text(AppTexts.settingsClearDownloadsDialogTitle),
-        content: const Text(
-          AppTexts.settingsClearDownloadsDialogBody,
-        ),
+        content: const Text(AppTexts.settingsClearDownloadsDialogBody),
         actions: [
           TextButton(
             onPressed: () => Get.back(result: false),
@@ -127,7 +133,9 @@ class SettingsController extends GetxController {
     );
 
     if (confirm == true) {
-      await _bookRepository.clearContent();
+      await Get.find<SyncManager>().clearAllDownloads(
+        _bookRepository.clearContent,
+      );
       SnackbarHelper.show(AppTexts.settingsDownloadsClearedMessage);
     }
   }

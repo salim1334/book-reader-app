@@ -25,7 +25,14 @@ void main() {
 
   group('BookRepository delegates to DAO', () {
     test('getBooks returns dao result', () async {
-      const books = [LocalBook(id: 'b1', title: 'Book', type: LocalBookType.text, version: 1)];
+      const books = [
+        LocalBook(
+          id: 'b1',
+          title: 'Book',
+          type: LocalBookType.text,
+          version: 1,
+        ),
+      ];
       when(() => dao.getBooks()).thenAnswer((_) async => books);
 
       final result = await repository.getBooks();
@@ -34,7 +41,12 @@ void main() {
     });
 
     test('getBook returns dao result', () async {
-      const book = LocalBook(id: 'b1', title: 'Book', type: LocalBookType.text, version: 1);
+      const book = LocalBook(
+        id: 'b1',
+        title: 'Book',
+        type: LocalBookType.text,
+        version: 1,
+      );
       when(() => dao.getBook('b1')).thenAnswer((_) async => book);
 
       final result = await repository.getBook('b1');
@@ -42,7 +54,15 @@ void main() {
     });
 
     test('getChapters delegates', () async {
-      const chapters = [LocalChapter(id: 'c1', bookId: 'b1', title: 'Ch1', sortOrder: 0, version: 1)];
+      const chapters = [
+        LocalChapter(
+          id: 'c1',
+          bookId: 'b1',
+          title: 'Ch1',
+          sortOrder: 0,
+          version: 1,
+        ),
+      ];
       when(() => dao.getChapters('b1')).thenAnswer((_) async => chapters);
 
       final result = await repository.getChapters('b1');
@@ -99,7 +119,12 @@ void main() {
       await repository.setChapterFavorite('c1', true);
       expect(repository.favoriteVersion.value, before + 2);
 
-      await repository.setPageFavorite(bookId: 'b1', chapterId: 'c1', pageIndex: 0, favorite: true);
+      await repository.setPageFavorite(
+        bookId: 'b1',
+        chapterId: 'c1',
+        pageIndex: 0,
+        favorite: true,
+      );
       expect(repository.favoriteVersion.value, before + 3);
     });
 
@@ -112,11 +137,11 @@ void main() {
     });
 
     test('deleteBook delegates to dao and download manager', () async {
-      when(() => dao.deleteBook('b1')).thenAnswer((_) async {});
+      when(() => dao.clearBookContent(bookId: 'b1')).thenAnswer((_) async {});
 
       await repository.deleteBook('b1');
 
-      verify(() => dao.deleteBook('b1')).called(1);
+      verify(() => dao.clearBookContent(bookId: 'b1')).called(1);
     });
   });
 }

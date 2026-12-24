@@ -1,5 +1,5 @@
 import 'package:book_store/core/constants/app_texts.dart';
-import 'package:book_store/core/theme/sacred_theme_extension.dart';
+import 'package:book_store/common/widgets/chapter_download_controls.dart';
 import 'package:book_store/core/utils/extensions/theme_extension.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +11,10 @@ class ChapterListTile extends StatelessWidget {
   final double downloadProgress;
   final bool isOutdated;
   final bool isDownloading;
+  final bool isPaused;
+  final Future<void> Function()? onPause;
+  final Future<void> Function()? onResume;
+  final Future<void> Function()? onCancel;
   final bool isFavorite;
   final VoidCallback onTap;
   final VoidCallback onFavorite;
@@ -23,6 +27,10 @@ class ChapterListTile extends StatelessWidget {
     this.downloadProgress = 0.0,
     required this.isOutdated,
     required this.isDownloading,
+    this.isPaused = false,
+    this.onPause,
+    this.onResume,
+    this.onCancel,
     this.isFavorite = false,
     required this.onTap,
     required this.onFavorite,
@@ -79,6 +87,22 @@ class ChapterListTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (isDownloading || isPaused) ...[
+                        const SizedBox(height: 8),
+                        if (!isPaused)
+                          LinearProgressIndicator(
+                            value: downloadProgress > 0 ? downloadProgress : null,
+                            minHeight: 6,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        if (onPause != null && onResume != null && onCancel != null)
+                          ChapterDownloadControls(
+                            paused: isPaused,
+                            onPause: onPause!,
+                            onResume: onResume!,
+                            onCancel: onCancel!,
+                          ),
+                      ],
 
                       // Reading progress bar
                       if (chapter.isDownloaded && progress > 0) ...[
@@ -129,9 +153,7 @@ class ChapterListTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
 
-                    if (isDownloading)
-                      _DownloadIndicator(progress: downloadProgress)
-                    else
+                    if (!isDownloading && !isPaused)
                       IconButton(
                         icon: Icon(
                           chapter.isDownloaded
@@ -197,46 +219,6 @@ class _IndexBadge extends StatelessWidget {
             fontSize: 14,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _DownloadIndicator extends StatelessWidget {
-  final double progress;
-
-  const _DownloadIndicator({required this.progress});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return SizedBox(
-      width: 36,
-      height: 36,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CircularProgressIndicator(
-            value: progress > 0 && progress < 1 ? progress : null,
-            strokeWidth: 2.5,
-            color: theme.colorScheme.primary,
-          ),
-          if (progress > 0 && progress < 1)
-            Text(
-              AppTexts.percentage(progress),
-              style: const TextStyle(
-                fontSize: 8,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          if (progress >= 1)
-            Icon(
-              Icons.check_circle_outline,
-              color: theme.colorScheme.primary,
-              size: 18,
-            ),
-        ],
       ),
     );
   }

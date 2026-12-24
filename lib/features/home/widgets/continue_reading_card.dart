@@ -1,126 +1,61 @@
+import 'package:book_store/common/widgets/book_card_metadata.dart';
 import 'package:book_store/common/widgets/cover_image.dart';
-import 'package:book_store/core/constants/app_texts.dart';
+import 'package:book_store/core/widgets/design/status_pill.dart';
 import 'package:book_store/features/home/domain/entities/continue_reading.dart';
 import 'package:flutter/material.dart';
 
-class ContinueReadingCard extends StatelessWidget {
-  final ContinueReading reading;
-  final VoidCallback onTap;
-  final double progress;
-
-  const ContinueReadingCard({
+class ReadingHistoryCover extends StatelessWidget {
+  const ReadingHistoryCover({
     super.key,
     required this.reading,
-    required this.onTap,
-    required this.progress,
+    this.width = 64,
   });
+  final ContinueReading reading;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24, right: 10, left: 10),
-      child: SizedBox(
-        height: 230,
+    final progress = reading.progress?.clamp(0.0, 1.0).toDouble();
+    return SizedBox(
+      width: width,
+      height: width * 1.35,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
         child: Stack(
-          clipBehavior: Clip.none,
+          fit: StackFit.expand,
           children: [
-            Positioned.fill(
-              right: 55,
-              child: Material(
-                borderRadius: BorderRadius.circular(28),
-                color: Colors.transparent,
-                child: Ink(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(28),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        theme.colorScheme.surfaceContainerHighest,
-                        theme.colorScheme.surfaceContainer,
-                      ],
-                    ),
+            CoverImage(coverUrl: reading.book.coverUrl, borderRadius: 10),
+            if (progress != null)
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  padding: const EdgeInsets.all(3),
+                  decoration: const BoxDecoration(
+                    color: Color(0xB3000000),
+                    shape: BoxShape.circle,
                   ),
                   child: Stack(
+                    alignment: Alignment.center,
                     children: [
-                      Positioned(
-                        right: 80,
-                        top: -20,
-                        child: Icon(
-                          Icons.menu_book_rounded,
-                          size: 170,
-                          color: theme.colorScheme.primary.withOpacity(.05),
-                        ),
+                      CircularProgressIndicator(
+                        value: progress,
+                        strokeWidth: 3,
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        backgroundColor: Colors.white24,
                       ),
-                      Positioned.fill(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(28),
-                          onTap: onTap,
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              right: 70,
-                              top: 8.0,
-                              bottom: 8.0,
-                              left: 16.0,
-                            ),
-                            child: _Content(
-                              reading: reading,
-                              progress: progress,
-                            ),
-                          ),
+                      Text(
+                        '${(progress * 100).round()}%',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              right: 0,
-              top: 18,
-              bottom: 18,
-              child: Hero(
-                tag: "continue_${reading.book.id}",
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Material(
-                      elevation: 10,
-                      borderRadius: BorderRadius.circular(22),
-                      child: CoverImage(
-                        coverUrl: reading.book.coverUrl,
-                        width: 120,
-                        height: 180,
-                        borderRadius: 22,
-                      ),
-                    ),
-                    Positioned(
-                      bottom: -8,
-                      right: -8,
-                      child: Material(
-                        color: theme.colorScheme.primary,
-                        shape: const CircleBorder(),
-                        elevation: 6,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: onTap,
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Icon(
-                              Icons.play_arrow_rounded,
-                              size: 28,
-                              color: theme.colorScheme.onPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
           ],
         ),
       ),
@@ -128,77 +63,85 @@ class ContinueReadingCard extends StatelessWidget {
   }
 }
 
-class _Content extends StatelessWidget {
+class ContinueReadingCard extends StatelessWidget {
+  const ContinueReadingCard({
+    super.key,
+    required this.reading,
+    required this.onTap,
+  });
   final ContinueReading reading;
-  final double progress;
-
-  const _Content({required this.reading, required this.progress});
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withOpacity(.15),
-                shape: BoxShape.circle,
+    final c = theme.colorScheme;
+    final scholar = reading.book.scholarName?.trim().isNotEmpty == true
+        ? reading.book.scholarName
+        : reading.book.authorName;
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: c.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ReadingHistoryCover(reading: reading),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      reading.book.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (scholar != null && scholar.isNotEmpty)
+                      Text(
+                        scholar,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: c.onSurfaceVariant,
+                        ),
+                      ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        StatusPill(
+                          label: BookCardMetadata.parts(
+                            context,
+                            reading.book.chapterCount,
+                          ),
+                        ),
+                        StatusPill(
+                          label: BookCardMetadata.category(
+                            context,
+                            reading.book,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-              child: Icon(Icons.auto_stories, color: theme.colorScheme.primary),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              AppTexts.homeContinueReadingTitle,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-        const Spacer(),
-        Text(
-          reading.book.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          reading.chapter.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodyLarge?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 18),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: LinearProgressIndicator(value: progress, minHeight: 8),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Text(
-              AppTexts.percentage(progress),
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: theme.colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            const Text(AppTexts.homeContinueReadingCompleted),
-          ],
-        ),
-      ],
+      ),
     );
   }
 }

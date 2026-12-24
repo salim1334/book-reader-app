@@ -1,3 +1,5 @@
+import 'package:book_store/core/logging/app_log.dart';
+import 'package:book_store/core/config/app_config.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -5,9 +7,11 @@ import 'dart:io';
 import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/core/utils/asset_url.dart';
 import 'package:book_store/data/local/daos/book_dao.dart';
+import 'package:book_store/data/local/catalog_metadata_store.dart';
 import 'package:book_store/data/local/database_helper.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/remote/book_remote_source.dart';
+import 'package:book_store/data/remote/catalog_sync_service.dart';
 import 'package:book_store/data/remote/chapter_remote_source.dart';
 import 'package:book_store/data/remote/download_manager.dart';
 import 'package:book_store/data/remote/models/remote_book.dart';
@@ -39,24 +43,54 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   Timer? _periodicSyncTimer;
   Timer? _resumeSyncTimer;
 
-  /// Tracks which new book IDs we have already notified about in this session.
-  final _notifiedNewBookIds = <String>{};
-
-  /// Tracks the highest update version we have already notified about per book.
-  final _notifiedUpdateVersions = <String, int>{};
-
   /// Tracks in-flight book/chapter downloads to prevent duplicate work.
   final _activeDownloads = <String, Future<void>>{};
 
   /// Tokens for cancelling in-flight chapter downloads.
   final _cancelTokens = <String, CancelToken>{};
+  final _chapterProgressListeners = <String, Set<void Function(double)>>{};
 
-  /// Queue of chapter IDs waiting to be downloaded. Ensures sequential
-  /// downloads to avoid overwhelming weak network connections.
-  final _downloadQueue = <String>[];
+  Future<void> _chapterTail = Future<void>.value();
+  final _chapterBooks = <String, String>{}.obs;
+  final _deletingBooks = <String>{};
+  final _activeBookWeights = <String, int>{}.obs;
+  final pausedBookIds = <String>{}.obs;
+  final pausedChapterIds = <String>{}.obs;
+  final _completedDownloads = StreamController<String>.broadcast();
+  Stream<String> get completedDownloads => _completedDownloads.stream;
+  final interruptedChapterIds = <String>{};
+  final _stoppingBooks = <String, Future<void>>{};
+  bool _clearingDownloads = false;
 
-  /// Flag indicating if a download is currently in progress.
-  bool _isDownloading = false;
+  /// Block new work and drain existing jobs before clearing files and records.
+  Future<void> clearAllDownloads(Future<void> Function() cleanup) async {
+    if (_clearingDownloads) throw StateError('Downloads are being cleared');
+    _clearingDownloads = true;
+    try {
+      for (final token in _cancelTokens.values.toList()) {
+        if (!token.isCancelled) token.cancel('Downloads cleared');
+      }
+      await Future.wait(
+        _activeDownloads.values.toList().map((task) async {
+          try {
+            await task;
+          } catch (_) {
+            // Canceled jobs are expected to finish with an error.
+          }
+        }),
+      );
+      await cleanup();
+      pausedBookIds.clear();
+      pausedChapterIds.clear();
+      queuedChapterIds.clear();
+      activeTransfers.clear();
+    } finally {
+      _clearingDownloads = false;
+    }
+  }
+
+  bool isBookDownloading(String bookId) =>
+      _activeBookWeights.containsKey(bookId) && !pausedBookIds.contains(bookId);
 
   /// Reactive flag showing when the last catalog-only background sync completed.
   final lastCatalogSyncAt = Rxn<DateTime>();
@@ -70,9 +104,6 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   /// The chapter ID currently being downloaded (for UI display).
   final currentDownloadingChapterId = Rxn<String>();
 
-  /// Completer to signal when a download finishes, for queue processing.
-  Completer<void>? _downloadCompleteCompleter;
-
   static Future<SyncManager> init() async {
     final manager = SyncManager(
       Get.find<BookRemoteSource>(),
@@ -80,7 +111,112 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       Get.find<DownloadManager>(),
     );
     await manager._ensureDb();
+    final paused = await manager._dao!.getPausedDownloads();
+    manager.pausedBookIds.assignAll(
+      paused.where((id) => id.startsWith('book:')).map((id) => id.substring(5)),
+    );
+    final pausedChapters = await manager._dao!.getQueue(status: 'PAUSED');
+    manager.pausedChapterIds.assignAll(
+      pausedChapters.map((item) => item['chapter_id'] as String),
+    );
     return manager;
+  }
+
+  Future<void> _stopBookDownload(String bookId) {
+    final existing = _stoppingBooks[bookId];
+    if (existing != null) return existing;
+    final token = _cancelTokens['book:$bookId'];
+    if (token != null && !token.isCancelled) token.cancel('Download stopped');
+    activeTransfers.remove('book:$bookId');
+    final future = waitForBookDownloadCancellation(bookId).whenComplete(() {
+      _stoppingBooks.remove(bookId);
+    });
+    _stoppingBooks[bookId] = future;
+    return future;
+  }
+
+  Future<void> pauseBook(String bookId) async {
+    pausedBookIds.add(bookId);
+    final stopped = _stopBookDownload(bookId);
+    await _ensureDb();
+    await _dao!.setDownloadPaused('book:$bookId', true);
+    await stopped;
+  }
+
+  Future<void> resumeBook(String bookId) async {
+    await _stoppingBooks[bookId];
+    await _ensureDb();
+    await _dao!.setDownloadPaused('book:$bookId', false);
+    pausedBookIds.remove(bookId);
+    try {
+      await updateBook(bookId);
+    } catch (error) {
+      if (error is! DioException || !CancelToken.isCancel(error)) {
+        pausedBookIds.add(bookId);
+        await _dao!.setDownloadPaused('book:$bookId', true);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> cancelBookDownload(String bookId) async {
+    await _stopBookDownload(bookId);
+    await _ensureDb();
+    await _dao!.deleteBookQueue(bookId);
+    await forgetPausedBook(bookId);
+    await _downloadManager.deleteBookPartials(bookId);
+    _activeBookWeights.remove(bookId);
+    bookDownloadProgress.remove(bookId);
+  }
+
+  Future<void> forgetPausedBook(String bookId) async {
+    await _ensureDb();
+    await _dao!.setDownloadPaused('book:$bookId', false);
+    pausedBookIds.remove(bookId);
+    for (final chapter in await _dao!.getChapters(bookId)) {
+      pausedChapterIds.remove(chapter.id);
+    }
+  }
+
+  Future<void> pauseChapter(String chapterId) async {
+    await _ensureDb();
+    final chapter = await _dao!.getChapter(chapterId);
+    if (chapter == null) return;
+    if (isBookDownloading(chapter.bookId)) {
+      await pauseBook(chapter.bookId);
+      return;
+    }
+    await cancelDownload(chapterId);
+    await _dao!.insertQueueItem(
+      chapterId: chapterId,
+      bookId: chapter.bookId,
+      status: 'PAUSED',
+    );
+    pausedChapterIds.add(chapterId);
+  }
+
+  Future<void> resumeChapter(String chapterId) async {
+    await _ensureDb();
+    pausedChapterIds.remove(chapterId);
+    await downloadChapter(chapterId);
+  }
+
+  Future<void> cancelChapterDownload(String chapterId) async {
+    await _ensureDb();
+    final chapter = await _dao!.getChapter(chapterId);
+    if (chapter != null && isBookDownloading(chapter.bookId)) {
+      await cancelBookDownload(chapter.bookId);
+      return;
+    }
+    await cancelDownload(chapterId);
+    await _dao!.deleteQueueItem(chapterId);
+    pausedChapterIds.remove(chapterId);
+    if (chapter != null) {
+      await _downloadManager.deleteBookPartials(
+        chapter.bookId,
+        chapterId: chapterId,
+      );
+    }
   }
 
   @override
@@ -95,6 +231,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   void onClose() {
     _stopPeriodicSync();
     _resumeSyncTimer?.cancel();
+    unawaited(_completedDownloads.close());
     WidgetsBinding.instance.removeObserver(this);
     super.onClose();
   }
@@ -143,7 +280,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       lastCatalogSyncAt.value = DateTime.now();
       await _processDownloadQueue();
     } catch (e) {
-      debugPrint('SyncManager.backgroundCatalogSync error: $e');
+      AppLog.error('syncmanager_backgroundcatalogsync_error', e);
     } finally {
       isBackgroundSyncing.value = false;
     }
@@ -153,19 +290,25 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     _dao ??= _providedDao ?? BookDao(await DatabaseHelper.instance.database);
   }
 
-  /// Simple online check by attempting a short DNS lookup.
+  /// Check the configured backend, including LAN and USB forwarded addresses.
+  /// An unrelated public DNS lookup can fail even when the backend is reachable.
   Future<bool> isOnline() async {
+    Socket? socket;
     try {
-      await InternetAddress.lookup(
-        'example.com',
-      ).timeout(const Duration(seconds: 3));
+      final uri = Uri.parse(AppConfig.apiBaseUrl);
+      if (uri.host.isEmpty || !const ['http', 'https'].contains(uri.scheme)) {
+        return false;
+      }
+      socket = await Socket.connect(
+        uri.host,
+        uri.port,
+        timeout: const Duration(seconds: 4),
+      );
       return true;
-    } on SocketException catch (_) {
-      return false;
-    } on TimeoutException catch (_) {
-      return false;
     } catch (_) {
       return false;
+    } finally {
+      socket?.destroy();
     }
   }
 
@@ -186,6 +329,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     String key,
     Future<void> Function(CancelToken cancelToken) task,
   ) async {
+    if (_clearingDownloads) throw StateError('Downloads are being cleared');
     if (_activeDownloads.containsKey(key)) {
       return await _activeDownloads[key]!;
     }
@@ -205,35 +349,120 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   final RxString? currentDownload = RxString('');
   final RxMap<String, double> bookDownloadProgress = <String, double>{}.obs;
   final RxMap<String, double> chapterDownloadProgress = <String, double>{}.obs;
+  final activeTransfers = <String, DownloadTransfer>{}.obs;
+
+  Future<String> _downloadTracked({
+    required String key,
+    required String assetType,
+    required String bookId,
+    required String chapterId,
+    required String remotePath,
+    CancelToken? cancelToken,
+  }) async {
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+    final clock = Stopwatch()..start();
+    var lastUpdateMs = -100;
+    activeTransfers[key] = DownloadTransfer(assetType, 0, null);
+    return _downloadManager.downloadAsset(
+      assetType: assetType,
+      bookId: bookId,
+      chapterId: chapterId,
+      remotePath: remotePath,
+      cancelToken: cancelToken,
+      onProgress: (received, total) {
+        if (cancelToken?.isCancelled == true) return;
+        final now = clock.elapsedMilliseconds;
+        if (now - lastUpdateMs < 100 && received < total) return;
+        lastUpdateMs = now;
+        activeTransfers[key] = DownloadTransfer(
+          assetType,
+          received,
+          total > 0 ? total : null,
+        );
+      },
+    );
+  }
+
+  /// Chapter-weighted progress. Chapters belonging to a running book are
+  /// already represented by that book and must not be counted twice.
+  double? get activeDownloadProgress {
+    var completed = 0.0;
+    var units = 0;
+    for (final entry in _activeBookWeights.entries) {
+      units += entry.value;
+      completed += entry.value * (bookDownloadProgress[entry.key] ?? 0);
+    }
+    for (final entry in _chapterBooks.entries) {
+      final token = _cancelTokens['chapter:${entry.key}'];
+      if (_activeBookWeights.containsKey(entry.value) ||
+          token == null ||
+          token.isCancelled) {
+        continue;
+      }
+      units++;
+      completed += chapterDownloadProgress[entry.key] ?? 0;
+    }
+    return units == 0 ? null : (completed / units).clamp(0.0, 1.0);
+  }
+
+  /// Prevent new work for this book while its queue and files are removed.
+  void beginBookDeletion(String bookId) {
+    _deletingBooks.add(bookId);
+    activeTransfers.remove('book:$bookId');
+    final bookToken = _cancelTokens['book:$bookId'];
+    if (bookToken != null && !bookToken.isCancelled) {
+      bookToken.cancel('Book deleted');
+    }
+    for (final entry in _chapterBooks.entries.toList()) {
+      if (entry.value == bookId) {
+        activeTransfers.remove('chapter:${entry.key}');
+        final token = _cancelTokens['chapter:${entry.key}'];
+        if (token != null && !token.isCancelled) token.cancel('Book deleted');
+      }
+    }
+    _activeBookWeights.remove(bookId);
+    bookDownloadProgress.remove(bookId);
+  }
+
+  Future<void> waitForBookDownloadCancellation(String bookId) async {
+    await _ensureDb();
+    final chapters = await _dao!.getChapters(bookId);
+    await Future.wait(chapters.map((chapter) => cancelDownload(chapter.id)));
+    final future = _activeDownloads['book:$bookId'];
+    if (future != null) {
+      try {
+        await future;
+      } catch (_) {
+        /* Canceled book download. */
+      }
+    }
+  }
+
+  void endBookDeletion(String bookId) => _deletingBooks.remove(bookId);
+
+  void _checkBookActive(String bookId, CancelToken token) {
+    if (_deletingBooks.contains(bookId) && !token.isCancelled) {
+      token.cancel('Book deleted');
+    }
+    if (token.isCancelled) throw token.cancelError!;
+  }
 
   /// Fetches the list of published remote books for this author.
   Future<List<RemoteBook>> fetchRemoteBooks() async {
     return _bookRemoteSource.fetchBooks();
   }
 
-  /// Fetches remote metadata and stores it locally without downloading any
-  /// chapter content or media. This keeps the Home Screen catalog up to date.
+  late final CatalogSyncService _catalogSync = CatalogSyncService(
+    _bookRemoteSource,
+    (books) => _catalogStore.savePage(books),
+  );
+
+  /// Refreshes catalog metadata without downloading content or media.
   Future<void> syncCatalog() async {
     await _ensureDb();
     syncState.value = SyncState.syncing;
     try {
-      final remoteBooks = await _bookRemoteSource.fetchBooks();
-      for (final remoteBook in remoteBooks) {
-        var bookToSync = remoteBook;
-        // The list endpoint may not return chapter summaries. If it doesn't,
-        // fetch each book's full details so chapter metadata is also stored
-        // automatically, just like the book metadata.
-        if (remoteBook.chapters.isEmpty) {
-          try {
-            bookToSync = await _bookRemoteSource.fetchBook(remoteBook.id);
-          } catch (e) {
-            debugPrint(
-              'SyncManager.syncCatalog: could not fetch chapters for ${remoteBook.id}: $e',
-            );
-          }
-        }
-        await _syncBookMetadata(bookToSync, notify: true);
-      }
+      await _catalogSync.refresh();
     } finally {
       syncState.value = SyncState.idle;
     }
@@ -256,43 +485,69 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   /// Downloads an entire book (metadata, cover, and every chapter).
   Future<void> downloadBook(String bookId) async {
     await _ensureDb();
+    if (pausedBookIds.contains(bookId) || _stoppingBooks.containsKey(bookId)) {
+      throw StateError('Resume the paused download first');
+    }
     await _runSingleFlight('book:$bookId', (token) async {
+      _checkBookActive(bookId, token);
       await _guardOnlineAndOfflineMode();
+      _checkBookActive(bookId, token);
 
       syncState.value = SyncState.downloading;
+      _activeBookWeights[bookId] = 1;
       // Set initial progress to a small value to trigger UI loading indicator
       bookDownloadProgress[bookId] = 0.01;
       try {
-        final remoteBook = await _bookRemoteSource.fetchBook(bookId);
+        final remoteBook = await _bookRemoteSource.fetchBook(
+          bookId,
+          cancelToken: token,
+        );
+        _checkBookActive(bookId, token);
+        _activeBookWeights[bookId] = remoteBook.type.toUpperCase() == 'PDF'
+            ? 1
+            : (remoteBook.chapters.isEmpty ? 1 : remoteBook.chapters.length);
         if (!remoteBook.isPublished) {
           throw Exception('Book $bookId is not published');
         }
         await _syncBookMetadata(
           remoteBook,
           downloadCover: true,
-          updateVersions: true,
+          updateVersions:
+              LocalBookTypeX.fromDb(remoteBook.type) != LocalBookType.pdf,
         );
+        _checkBookActive(bookId, token);
 
-        await _downloadCover(
-          bookId,
-          remoteBook.coverImage,
-          cancelToken: token,
-        );
+        await _downloadCover(bookId, remoteBook.coverImage, cancelToken: token);
+
+        if (LocalBookTypeX.fromDb(remoteBook.type) == LocalBookType.pdf) {
+          await _downloadPdfBook(remoteBook, token);
+          await _dao!.updateBookVersion(bookId, remoteBook.version);
+          bookDownloadProgress[bookId] = 1.0;
+          return;
+        }
 
         final totalChapters = remoteBook.chapters.length;
         for (var i = 0; i < totalChapters; i++) {
+          _checkBookActive(bookId, token);
           final summary = remoteBook.chapters[i];
           bookDownloadProgress[bookId] = (i / totalChapters).clamp(0.01, 0.99);
           await downloadChapter(
             summary.id,
             onProgress: (chapterProgress) {
+              if (token.isCancelled) return;
               bookDownloadProgress[bookId] =
                   ((i + chapterProgress) / totalChapters).clamp(0.01, 0.99);
             },
           );
+          _checkBookActive(bookId, token);
         }
         bookDownloadProgress[bookId] = 1.0;
       } finally {
+        activeTransfers.remove('book:$bookId');
+        _activeBookWeights.remove(bookId);
+        if (token.isCancelled || bookDownloadProgress[bookId] != 1.0) {
+          bookDownloadProgress.remove(bookId);
+        }
         syncState.value = SyncState.idle;
         currentDownload?.value = '';
       }
@@ -303,14 +558,27 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   /// along with any updated book metadata and cover image.
   Future<void> updateBook(String bookId) async {
     await _ensureDb();
+    if (pausedBookIds.contains(bookId) || _stoppingBooks.containsKey(bookId)) {
+      throw StateError('Resume the paused download first');
+    }
     await _runSingleFlight('book:$bookId', (token) async {
+      _checkBookActive(bookId, token);
       await _guardOnlineAndOfflineMode();
+      _checkBookActive(bookId, token);
 
       syncState.value = SyncState.downloading;
+      _activeBookWeights[bookId] = 1;
       // Set initial progress to a small value to trigger UI loading indicator
       bookDownloadProgress[bookId] = 0.01;
       try {
-        final remoteBook = await _bookRemoteSource.fetchBook(bookId);
+        final remoteBook = await _bookRemoteSource.fetchBook(
+          bookId,
+          cancelToken: token,
+        );
+        _checkBookActive(bookId, token);
+        _activeBookWeights[bookId] = remoteBook.type.toUpperCase() == 'PDF'
+            ? 1
+            : (remoteBook.chapters.isEmpty ? 1 : remoteBook.chapters.length);
         if (!remoteBook.isPublished) {
           throw Exception('Book $bookId is not published');
         }
@@ -319,6 +587,14 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
           downloadCover: true,
           updateVersions: false,
         );
+        _checkBookActive(bookId, token);
+
+        if (LocalBookTypeX.fromDb(remoteBook.type) == LocalBookType.pdf) {
+          await _downloadPdfBook(remoteBook, token);
+          await _dao!.updateBookVersion(bookId, remoteBook.version);
+          bookDownloadProgress[bookId] = 1.0;
+          return;
+        }
 
         final localChapters = await _dao!.getChapters(bookId);
         final localChapterMap = {for (final c in localChapters) c.id: c};
@@ -326,6 +602,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
         final totalChapters = remoteBook.chapters.length;
         var processedChapters = 0;
         for (final summary in remoteBook.chapters) {
+          _checkBookActive(bookId, token);
           final local = localChapterMap[summary.id];
           if (local == null ||
               !local.isDownloaded ||
@@ -333,250 +610,336 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
             await downloadChapter(
               summary.id,
               onProgress: (chapterProgress) {
+                if (token.isCancelled) return;
                 bookDownloadProgress[bookId] =
-                    ((processedChapters + chapterProgress) / totalChapters).clamp(0.01, 0.99);
+                    ((processedChapters + chapterProgress) / totalChapters)
+                        .clamp(0.01, 0.99);
               },
             );
+            _checkBookActive(bookId, token);
           }
           processedChapters++;
-          bookDownloadProgress[bookId] = (processedChapters / totalChapters).clamp(0.01, 0.99);
+          bookDownloadProgress[bookId] = (processedChapters / totalChapters)
+              .clamp(0.01, 0.99);
         }
 
-        await _downloadCover(bookId, remoteBook.coverImage);
+        await _downloadCover(bookId, remoteBook.coverImage, cancelToken: token);
+        _checkBookActive(bookId, token);
         await _dao!.updateBookVersion(bookId, remoteBook.version);
         bookDownloadProgress[bookId] = 1.0;
       } finally {
+        activeTransfers.remove('book:$bookId');
+        _activeBookWeights.remove(bookId);
+        if (token.isCancelled || bookDownloadProgress[bookId] != 1.0) {
+          bookDownloadProgress.remove(bookId);
+        }
         syncState.value = SyncState.idle;
         currentDownload?.value = '';
       }
     });
   }
 
-  /// Downloads the content and media for a single chapter and marks it as
-  /// downloaded so it can be read offline.
-  /// 
-  /// If a download is already in progress, the chapter is added to a queue
-  /// and will be downloaded sequentially after the current download completes.
+  Future<void> _downloadPdfBook(RemoteBook book, CancelToken token) async {
+    final path = book.pdfPath;
+    if (path == null || path.isEmpty) throw Exception('PDF is missing');
+    final localPath = await _downloadTracked(
+      key: 'book:${book.id}',
+      assetType: 'pdf',
+      bookId: book.id,
+      chapterId: 'v${book.version}',
+      remotePath: path,
+      cancelToken: token,
+    );
+    final parts = <LocalPdfAudioPart>[];
+    for (var i = 0; i < book.audioParts.length; i++) {
+      final part = book.audioParts[i];
+      if (part.id.isEmpty || part.audioPath.isEmpty) {
+        throw Exception('Invalid PDF audio part');
+      }
+      final audioPath = await _downloadTracked(
+        key: 'book:${book.id}',
+        assetType: 'audio',
+        bookId: book.id,
+        chapterId: 'pdf-${book.version}-$i',
+        remotePath: part.audioPath,
+        cancelToken: token,
+      );
+      parts.add(
+        LocalPdfAudioPart(
+          id: part.id,
+          title: part.title,
+          filePath: audioPath,
+          version: part.version,
+          order: i,
+        ),
+      );
+    }
+    _checkBookActive(book.id, token);
+    await _dao!.savePdfDownload(book.id, localPath, book.version, parts);
+    _completedDownloads.add(book.id);
+  }
+
+  /// Queues each chapter once and processes chapters in submission order.
   Future<void> downloadChapter(
     String chapterId, {
     void Function(double progress)? onProgress,
-  }) async {
+  }) {
+    if (_clearingDownloads) {
+      return Future.error(StateError('Downloads are being cleared'));
+    }
+    final key = 'chapter:$chapterId';
+    interruptedChapterIds.remove(chapterId);
+    pausedChapterIds.remove(chapterId);
+    final existingTask = _activeDownloads[key];
+    if (onProgress != null) {
+      (_chapterProgressListeners[chapterId] ??= {}).add(onProgress);
+    }
+    if (existingTask != null) return existingTask;
+    final token = CancelToken();
+    _cancelTokens[key] = token;
+    queuedChapterIds.add(chapterId);
+    final previous = _chapterTail;
+    void reportProgress(double progress) {
+      for (final listener
+          in _chapterProgressListeners[chapterId]?.toList() ?? []) {
+        listener(progress);
+      }
+    }
+
+    final task = _runQueuedChapter(chapterId, token, previous, reportProgress)
+        .whenComplete(() {
+          _activeDownloads.remove(key);
+          _cancelTokens.remove(key);
+          _chapterProgressListeners.remove(chapterId);
+          activeTransfers.remove(key);
+          _chapterBooks.remove(chapterId);
+          queuedChapterIds.remove(chapterId);
+          chapterDownloadProgress.remove(chapterId);
+        });
+    _activeDownloads[key] = task;
+    // A canceled waiter must not release the next chapter ahead of its predecessor.
+    _chapterTail = previous.then((_) => task).catchError((Object _) {});
+    return task;
+  }
+
+  Future<void> _runQueuedChapter(
+    String chapterId,
+    CancelToken token,
+    Future<void> previous,
+    void Function(double progress)? onProgress,
+  ) async {
     await _ensureDb();
-    final existing = await _dao!.getChapter(chapterId);
-    if (existing == null) {
-      throw Exception('Chapter $chapterId not found locally');
-    }
-
-    // Check if this chapter is already being downloaded or queued
-    if (_activeDownloads.containsKey('chapter:$chapterId')) {
-      return await _activeDownloads['chapter:$chapterId']!;
-    }
-
-    // Add to queue if another download is in progress
-    if (_isDownloading) {
-      if (!queuedChapterIds.contains(chapterId)) {
-        queuedChapterIds.add(chapterId);
+    try {
+      final existing = await _dao!.getChapter(chapterId);
+      if (existing == null) {
+        if (token.isCancelled) return;
+        throw Exception('Chapter $chapterId not found');
+      }
+      _chapterBooks[chapterId] = existing.bookId;
+      if (_deletingBooks.contains(existing.bookId) && !token.isCancelled) {
+        token.cancel('Book deleted');
+      }
+      if (token.isCancelled) return;
+      final item = await _dao!.getQueueItem(chapterId);
+      if (token.isCancelled) return;
+      if (item == null) {
         await _dao!.insertQueueItem(
           chapterId: chapterId,
           bookId: existing.bookId,
           status: 'PENDING',
-          progress: 0.0,
-          retryCount: 0,
         );
       }
-      // Wait for the chapter to be processed by the queue processor
-      while (queuedChapterIds.contains(chapterId)) {
-        await Future.delayed(const Duration(milliseconds: 100));
-      }
-      return;
+      await Future.any<void>([previous, token.whenCancel.then((_) {})]);
+      if (token.isCancelled) return;
+      queuedChapterIds.remove(chapterId);
+      await _downloadChapterNow(chapterId, existing, token, onProgress);
+    } finally {
+      if (token.isCancelled) await _dao!.deleteQueueItem(chapterId);
     }
+  }
 
-    // Start the download process
-    _isDownloading = true;
+  Future<void> _downloadChapterNow(
+    String chapterId,
+    LocalChapter existing,
+    CancelToken cancelToken,
+    void Function(double progress)? onProgress,
+  ) async {
     currentDownloadingChapterId.value = chapterId;
-    _downloadCompleteCompleter = Completer<void>();
-
+    syncState.value = SyncState.downloading;
+    currentDownload?.value = 'Fetching chapter...';
+    chapterDownloadProgress[chapterId] = 0.01;
     try {
-      syncState.value = SyncState.downloading;
-      currentDownload?.value = 'Fetching chapter...';
-      // Set initial progress to a small value to trigger UI loading indicator
-      chapterDownloadProgress[chapterId] = 0.01;
-
       final queueItem = await _dao!.getQueueItem(chapterId);
+      if (cancelToken.isCancelled) return;
       final retryCount = (queueItem?['retry_count'] as num?)?.toInt() ?? 0;
-
       await _dao!.insertQueueItem(
         chapterId: chapterId,
         bookId: existing.bookId,
         status: 'DOWNLOADING',
-        progress: 0.0,
+        progress: 0,
         retryCount: retryCount,
       );
-
-      try {
-        await _guardOnlineAndOfflineMode();
-        await _dao!.updateQueueStatus(
-          chapterId: chapterId,
-          status: 'DOWNLOADING',
-          progress: 0.0,
-        );
-
-        final chapter = await _chapterRemoteSource.fetchPages(chapterId);
-
-        // Remove stale assets before re-downloading (important for updates).
-        await _deleteChapterAssets(chapterId);
-
-        // Persist text content for TEXT chapters.
-        await _persistTextContent(chapter);
-
-        // Download images and audio files.
-        final totalAssets =
-            (chapter.pages?.length ?? 0) + (chapter.audios?.length ?? 0);
-        var completedAssets = 0;
-        void report() {
-          // For text-only chapters (0 assets), keep progress at a mid-range value
-          // to show indeterminate loading, then complete at 1.0
-          final progress = totalAssets == 0
-              ? (completedAssets == 0 ? 0.5 : 1.0)
-              : completedAssets / totalAssets;
-          chapterDownloadProgress[chapterId] = progress;
-          onProgress?.call(progress);
+      await _guardOnlineAndOfflineMode();
+      if (cancelToken.isCancelled) return;
+      await _dao!.updateQueueStatus(
+        chapterId: chapterId,
+        status: 'DOWNLOADING',
+        progress: 0,
+      );
+      final chapter = await _chapterRemoteSource.fetchPages(
+        chapterId,
+        cancelToken: cancelToken,
+      );
+      if (cancelToken.isCancelled) return;
+      final previousAssets = await _dao!.getDownloadedAssets(chapterId);
+      if (cancelToken.isCancelled) return;
+      // An image chapter without pages is not a successful download. Some
+      // older installs already have a downloaded flag for these chapters.
+      final pages = chapter.pages;
+      if (pages == null || pages.isEmpty) {
+        final type =
+            chapter.bookType ??
+            (await _dao!.getBook(existing.bookId))?.type.dbValue;
+        if (type?.toUpperCase() == 'IMAGE') {
+          if (!previousAssets.any((asset) => asset['asset_type'] == 'IMAGE')) {
+            await _dao!.markChapterDownloaded(chapterId, false);
+          }
+          throw const FormatException('Image chapter has no pages');
         }
+      } else if (pages.any((page) => page.imagePath.trim().isEmpty)) {
+        throw const FormatException('Image chapter contains an invalid page');
+      }
+      await _persistTextContent(chapter);
+      if (cancelToken.isCancelled) return;
+      final totalAssets =
+          (chapter.pages?.length ?? 0) + (chapter.audios?.length ?? 0);
+      var completedAssets = 0;
+      void report() {
+        final progress = totalAssets == 0 ? 0.5 : completedAssets / totalAssets;
+        chapterDownloadProgress[chapterId] = progress;
+        onProgress?.call(progress);
+      }
 
-        report();
-        final cancelToken = CancelToken();
-        _cancelTokens['chapter:$chapterId'] = cancelToken;
-        await _downloadMedia(
-          chapter,
-          onAssetComplete: () {
-            completedAssets++;
-            report();
-          },
-          cancelToken: cancelToken,
-        );
-        chapterDownloadProgress[chapterId] = 1.0;
-        onProgress?.call(1.0);
-
-        // Record the downloaded content version.
-        final localChapter = LocalChapter(
+      report();
+      final currentPaths = await _downloadMedia(
+        chapter,
+        onAssetComplete: () {
+          completedAssets++;
+          report();
+        },
+        cancelToken: cancelToken,
+      );
+      if (cancelToken.isCancelled) return;
+      for (final asset in previousAssets) {
+        final path = asset['file_path'] as String?;
+        if (path == null || currentPaths.contains(path)) continue;
+        await _dao!.deleteDownloadedAssets(chapterId, filePath: path);
+        await _downloadManager.deleteAsset(path);
+      }
+      if (cancelToken.isCancelled) return;
+      chapterDownloadProgress[chapterId] = 1;
+      onProgress?.call(1);
+      await _dao!.updateChapterMetadata(
+        LocalChapter(
           id: chapter.id,
           bookId: chapter.bookId,
           title: chapter.title,
           sortOrder: chapter.orderIndex,
           version: chapter.version,
-        );
-        await _dao!.updateChapterMetadata(localChapter);
-        await _dao!.markChapterDownloaded(chapterId, true);
-
-        await _dao!.deleteQueueItem(chapterId);
-
-        // Ensure the cover is also saved locally when any chapter is
-        // downloaded, so books that were populated via individual chapter
-        // downloads still have an offline cover image.
+        ),
+      );
+      await _dao!.markChapterDownloaded(chapterId, true);
+      _completedDownloads.add(existing.bookId);
+      await _dao!.deleteQueueItem(chapterId);
+      if (!cancelToken.isCancelled) {
         try {
-          await _ensureBookCoverDownloaded(existing.bookId);
+          await _ensureBookCoverDownloaded(
+            existing.bookId,
+            cancelToken: cancelToken,
+          );
         } catch (e) {
-          debugPrint('SyncManager._ensureBookCoverDownloaded error: $e');
+          AppLog.error('could_not_download_book_cover', e);
         }
-      } catch (e) {
-        if (e is DioException && e.type == DioExceptionType.cancel) {
-          await _dao!.deleteQueueItem(chapterId);
-          return;
-        }
-        await _dao!.incrementRetryCount(chapterId);
-        await _dao!.updateQueueStatus(
-          chapterId: chapterId,
-          status: 'FAILED',
-          progress: 0.0,
-        );
-        // Clean up progress entry on failure
-        chapterDownloadProgress.remove(chapterId);
-        rethrow;
-      } finally {
-        syncState.value = SyncState.idle;
-        currentDownload?.value = '';
-        // Keep progress entry at 1.0 briefly so UI can show completion state
-        // Don't remove immediately - let the UI observe the completed state
       }
-    } finally {
-      _isDownloading = false;
-      currentDownloadingChapterId.value = null;
-      queuedChapterIds.remove(chapterId);
-      _cancelTokens.remove('chapter:$chapterId');
-      
-      // Signal that this download is complete
-      _downloadCompleteCompleter?.complete();
-      _downloadCompleteCompleter = null;
-      
-      // Delay removing the progress entry to allow UI to update
-      Future.delayed(const Duration(milliseconds: 300), () {
-        chapterDownloadProgress.remove(chapterId);
-      });
-      
-      // Process next item in queue if available
-      unawaited(_processNextQueuedDownload());
-    }
-  }
-
-  /// Processes the next chapter in the download queue.
-  Future<void> _processNextQueuedDownload() async {
-    if (queuedChapterIds.isEmpty) return;
-    
-    final nextChapterId = queuedChapterIds.first;
-    queuedChapterIds.remove(nextChapterId);
-    
-    // Update queue status to pending - it will be picked up automatically
-    // since we're no longer in a downloading state
-    await _dao!.updateQueueStatus(
-      chapterId: nextChapterId,
-      status: 'PENDING',
-      progress: 0.0,
-    );
-    
-    // Trigger the download by calling downloadChapter again
-    // The _isDownloading flag is now false, so it will proceed
-    try {
-      await downloadChapter(nextChapterId);
     } catch (e) {
-      debugPrint('SyncManager._processNextQueuedDownload error: $e');
+      if (cancelToken.isCancelled ||
+          (e is DioException && e.type == DioExceptionType.cancel)) {
+        await _dao!.deleteQueueItem(chapterId);
+        return;
+      }
+      await _dao!.incrementRetryCount(chapterId);
+      await _dao!.updateQueueStatus(
+        chapterId: chapterId,
+        status: 'FAILED',
+        progress: 0,
+      );
+      rethrow;
+    } finally {
+      currentDownloadingChapterId.value = null;
+      syncState.value = SyncState.idle;
+      currentDownload?.value = '';
     }
   }
 
-  /// Cancels an in-flight chapter download, if any.
-  void cancelDownload(String chapterId) {
-    _cancelTokens['chapter:$chapterId']?.cancel();
+  /// Signals cancellation immediately and completes after the worker has stopped.
+  Future<void> cancelDownload(String chapterId) async {
+    final key = 'chapter:$chapterId';
+    final token = _cancelTokens[key];
+    if (token != null) interruptedChapterIds.add(chapterId);
+    if (token != null && !token.isCancelled) token.cancel('Download canceled');
+    queuedChapterIds.remove(chapterId);
+    chapterDownloadProgress.remove(chapterId);
+    activeTransfers.remove(key);
+    if (currentDownloadingChapterId.value == chapterId) {
+      currentDownloadingChapterId.value = null;
+    }
+    final task = _activeDownloads[key];
+    if (task != null) {
+      try {
+        await task;
+      } catch (_) {
+        /* The caller can remove the queue entry. */
+      }
+    }
   }
 
-  /// Processes PENDING queue items and retries FAILED items up to _maxRetries.
-  /// With the new sequential download system, this method now only handles
-  /// retrying FAILED items, as PENDING items are processed through the queue.
+  /// Restores pending work and retries failed chapters after a catalog sync.
   Future<void> _processDownloadQueue() async {
     await _ensureDb();
     final queue = await _dao!.getQueue();
     for (final item in queue) {
       final status = item['status'] as String? ?? '';
       final chapterId = item['chapter_id'] as String? ?? '';
-      final retryCount = (item['retry_count'] as num?)?.toInt() ?? 0;
-
-      // Only retry FAILED items - PENDING items are handled by the sequential queue
-      if (status == 'FAILED' && retryCount < _maxRetries) {
-        try {
-          // Reset status to pending so it can be picked up
-          await _dao!.updateQueueStatus(
-            chapterId: chapterId,
-            status: 'PENDING',
-            progress: 0.0,
-          );
-          // Add to the reactive queue set if not already there
-          if (!queuedChapterIds.contains(chapterId)) {
-            queuedChapterIds.add(chapterId);
-          }
-        } catch (e) {
-          debugPrint('SyncManager._processDownloadQueue error: $e');
-        }
+      final bookId = item['book_id'] as String? ?? '';
+      final retries = (item['retry_count'] as num?)?.toInt() ?? 0;
+      if (chapterId.isEmpty ||
+          _deletingBooks.contains(bookId) ||
+          pausedBookIds.contains(bookId) ||
+          pausedChapterIds.contains(chapterId)) {
+        continue;
+      }
+      if (status == 'PENDING' ||
+          status == 'DOWNLOADING' ||
+          (status == 'FAILED' && retries < _maxRetries)) {
+        unawaited(
+          downloadChapter(chapterId).catchError((Object e) {
+            AppLog.error('could_not_restore_chapter_download', e);
+          }),
+        );
       }
     }
   }
+
+  CatalogMetadataStore? _metadataStore;
+  CatalogMetadataStore get _catalogStore =>
+      _metadataStore ??= CatalogMetadataStore(_dao!, (title, update) async {
+        final notifications = Get.find<NotificationService>();
+        if (update) {
+          await notifications.showUpdateNotification(title);
+        } else {
+          await notifications.showNewBookNotification(title);
+        }
+      });
 
   Future<void> _syncBookMetadata(
     RemoteBook book, {
@@ -585,92 +948,12 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     bool notify = false,
   }) async {
     await _ensureDb();
-    final existing = await _dao!.getBook(book.id);
-
-    if (existing == null) {
-      final localBook = LocalBook(
-        id: book.id,
-        title: book.title,
-        description: book.description,
-        // When a caller is going to download the cover (e.g. downloadBook),
-        // do not store the remote URL here; it will be replaced with the
-        // local file path once the download completes.
-        coverUrl: downloadCover ? null : book.coverImage,
-        type: LocalBookTypeX.fromDb(book.type),
-        swipeDirection: SwipeDirectionX.fromDb(book.swipeDirection),
-        version: book.version,
-      );
-      await _dao!.insertBook(localBook);
-
-      if (notify && _notifiedNewBookIds.add(book.id)) {
-        await Get.find<NotificationService>().showNewBookNotification(
-          book.title,
-        );
-      }
-    } else {
-      // Keep an existing downloaded cover unless we are explicitly downloading it.
-      // When downloading, leave the stored cover_url untouched; the caller will
-      // replace it with a local file path once the download succeeds. This avoids
-      // writing a remote URL back into the database after it has already been
-      // localized, and keeps a previously-downloaded cover if the update fails.
-      String? coverUrl;
-      if (downloadCover) {
-        coverUrl = existing.coverUrl;
-      } else if (existing.coverUrl != null &&
-          !isRemoteCoverUrl(existing.coverUrl)) {
-        coverUrl = existing.coverUrl;
-      } else {
-        coverUrl = book.coverImage;
-      }
-
-      final localBook = LocalBook(
-        id: book.id,
-        title: book.title,
-        description: book.description,
-        coverUrl: coverUrl,
-        type: LocalBookTypeX.fromDb(book.type),
-        swipeDirection: SwipeDirectionX.fromDb(book.swipeDirection),
-        version: updateVersions ? book.version : existing.version,
-      );
-      if (updateVersions) {
-        await _dao!.updateBookMetadata(localBook);
-      } else {
-        await _dao!.updateBookInfo(localBook);
-      }
-
-      if (notify && book.version > existing.version) {
-        final lastNotified = _notifiedUpdateVersions[book.id] ?? 0;
-        if (book.version > lastNotified) {
-          _notifiedUpdateVersions[book.id] = book.version;
-          await Get.find<NotificationService>().showUpdateNotification(
-            book.title,
-          );
-        }
-      }
-    }
-
-    for (final summary in book.chapters) {
-      final existingChapter = await _dao!.getChapter(summary.id);
-      final localChapter = LocalChapter(
-        id: summary.id,
-        bookId: book.id,
-        title: summary.title,
-        description: summary.description,
-        sortOrder: summary.orderIndex,
-        version: summary.version,
-      );
-      if (existingChapter == null) {
-        await _dao!.insertChapter(localChapter);
-      } else {
-        // Update title/order/description, but keep the existing content version
-        // unless we are explicitly updating versions (e.g. during a full sync).
-        if (updateVersions) {
-          await _dao!.updateChapterMetadata(localChapter);
-        } else {
-          await _dao!.updateChapterInfo(localChapter);
-        }
-      }
-    }
+    await _catalogStore.save(
+      book,
+      downloadCover: downloadCover,
+      updateVersions: updateVersions,
+      notify: notify,
+    );
   }
 
   Future<void> _downloadCover(
@@ -692,7 +975,10 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   /// Downloads and stores the cover locally when the stored [coverUrl] is still
   /// a remote path. This is used when a single chapter is downloaded so a book
   /// that becomes fully downloaded can still show its cover while offline.
-  Future<void> _ensureBookCoverDownloaded(String bookId) async {
+  Future<void> _ensureBookCoverDownloaded(
+    String bookId, {
+    CancelToken? cancelToken,
+  }) async {
     await _ensureDb();
     final book = await _dao!.getBook(bookId);
     if (book == null) return;
@@ -706,6 +992,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       bookId: bookId,
       chapterId: 'cover',
       remotePath: cover,
+      cancelToken: cancelToken,
     );
     await _dao!.updateBookCover(bookId, localPath);
   }
@@ -737,12 +1024,13 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _downloadMedia(
+  Future<Set<String>> _downloadMedia(
     RemoteChapter chapter, {
     void Function()? onAssetComplete,
     CancelToken? cancelToken,
   }) async {
     final bookId = chapter.bookId;
+    final paths = <String>{};
 
     if (chapter.pages != null) {
       for (final page in chapter.pages!) {
@@ -752,6 +1040,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
           page.imagePath,
           cancelToken: cancelToken,
         );
+        paths.add(localPath);
         await _dao!.insertDownloadedAsset(
           chapterId: chapter.id,
           assetType: 'IMAGE',
@@ -772,25 +1061,20 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
           audio.audioPath,
           cancelToken: cancelToken,
         );
+        paths.add(localPath);
         await _dao!.insertDownloadedAsset(
           chapterId: chapter.id,
           assetType: 'AUDIO',
           filePath: localPath,
+          audioPartId: audio.id.isNotEmpty
+              ? audio.id
+              : 'legacy-path:$localPath',
+          recordingVersion: audio.version,
         );
         onAssetComplete?.call();
       }
     }
-  }
-
-  Future<void> _deleteChapterAssets(String chapterId) async {
-    final assets = await _dao!.getDownloadedAssets(chapterId);
-    for (final row in assets) {
-      final path = row['file_path']?.toString();
-      if (path != null && path.isNotEmpty) {
-        await _downloadManager.deleteAsset(path);
-      }
-    }
-    await _dao!.deleteDownloadedAssets(chapterId);
+    return paths;
   }
 
   Future<String> _downloadImage(
@@ -800,16 +1084,13 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     CancelToken? cancelToken,
   }) async {
     currentDownload?.value = 'Downloading image...';
-    return _downloadManager.downloadAsset(
+    return _downloadTracked(
+      key: 'chapter:$chapterId',
       assetType: 'images',
       bookId: bookId,
       chapterId: chapterId,
       remotePath: remotePath,
       cancelToken: cancelToken,
-      onProgress: (received, total) {
-        currentDownload?.value =
-            'Image: ${(received / total * 100).toStringAsFixed(0)}%';
-      },
     );
   }
 
@@ -820,18 +1101,24 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     CancelToken? cancelToken,
   }) async {
     currentDownload?.value = 'Downloading audio...';
-    return _downloadManager.downloadAsset(
+    return _downloadTracked(
+      key: 'chapter:$chapterId',
       assetType: 'audio',
       bookId: bookId,
       chapterId: chapterId,
       remotePath: remotePath,
       cancelToken: cancelToken,
-      onProgress: (received, total) {
-        currentDownload?.value =
-            'Audio: ${(received / total * 100).toStringAsFixed(0)}%';
-      },
     );
   }
 }
 
 enum SyncState { idle, syncing, downloading, error }
+
+/// Byte progress for the current asset of a book or chapter download.
+class DownloadTransfer {
+  const DownloadTransfer(this.assetType, this.received, this.total);
+
+  final String assetType;
+  final int received;
+  final int? total;
+}

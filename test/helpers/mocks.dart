@@ -14,6 +14,7 @@ import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:mocktail/mocktail.dart';
 
 export 'package:mocktail/mocktail.dart';
@@ -57,6 +58,7 @@ void registerMocktailFallbacks() {
   );
   registerFallbackValue(AudioQueue(items: const []));
   registerFallbackValue(ThemeMode.system);
+  registerFallbackValue(<String>{});
   registerFallbackValue('');
   registerFallbackValue(0);
   registerFallbackValue(0.0);
@@ -69,9 +71,19 @@ class MockBookDao extends Mock implements BookDao {}
 
 class MockSettingsDao extends Mock implements SettingsDao {}
 
-class MockBookRepository extends Mock implements BookRepository {}
+class MockBookRepository extends Mock implements BookRepository {
+  @override
+  final onStart = InternalFinalCallback<void>(callback: () {});
+  @override
+  final onDelete = InternalFinalCallback<void>(callback: () {});
+}
 
-class MockSettingsRepository extends Mock implements SettingsRepository {}
+class MockSettingsRepository extends Mock implements SettingsRepository {
+  @override
+  final onStart = InternalFinalCallback<void>(callback: () {});
+  @override
+  final onDelete = InternalFinalCallback<void>(callback: () {});
+}
 
 class MockAudioPlayerService extends Mock implements AudioPlayerService {}
 
@@ -80,7 +92,7 @@ class FakeAudioPlayerService extends AudioPlayerService {
   Future<AudioPlayerService> init() async => this;
 
   @override
-  Future<void> playQueue(AudioQueue queue, {String? sourceTitle, String? sourceSubtitle, String? sourceArtUri, double? initialSpeed}) async {}
+  Future<void> playQueue(AudioQueue queue, {String? sourceTitle, String? sourceSubtitle, String? sourceArtUri, double? initialSpeed, bool autoPlay = true, bool estimateDurations = true}) async {}
 
   @override
   Future<void> play() async {}
@@ -122,10 +134,19 @@ class FakeAudioPlayerService extends AudioPlayerService {
   void onClose() {}
 }
 
-class MockReadingProgressService extends Mock
-    implements ReadingProgressService {}
+class MockReadingProgressService extends Mock implements ReadingProgressService {
+  @override
+  final onStart = InternalFinalCallback<void>(callback: () {});
+  @override
+  final onDelete = InternalFinalCallback<void>(callback: () {});
+}
 
-class MockNotificationService extends Mock implements NotificationService {}
+class MockNotificationService extends Mock implements NotificationService {
+  @override
+  final onStart = InternalFinalCallback<void>(callback: () {});
+  @override
+  final onDelete = InternalFinalCallback<void>(callback: () {});
+}
 
 // ─── lightweight fakes for concrete remote classes ──────────────────────────
 
@@ -142,7 +163,12 @@ class FakeBookRemoteSource extends BookRemoteSource {
   Future<List<RemoteBook>> fetchBooks() async => books;
 
   @override
-  Future<RemoteBook> fetchBook(String bookId) async {
+  Stream<List<RemoteBook>> fetchBookPages() async* {
+    yield await fetchBooks();
+  }
+
+  @override
+  Future<RemoteBook> fetchBook(String bookId, {CancelToken? cancelToken}) async {
     final book = _booksById[bookId];
     if (book == null) throw Exception('Book $bookId not found');
     return book;
@@ -162,7 +188,7 @@ class FakeChapterRemoteSource extends ChapterRemoteSource {
   }
 
   @override
-  Future<RemoteChapter> fetchPages(String chapterId) async =>
+  Future<RemoteChapter> fetchPages(String chapterId, {CancelToken? cancelToken}) async =>
       fetchChapter(chapterId);
 }
 
@@ -256,6 +282,7 @@ class FakeSyncManager extends SyncManager {
   }
 
   @override
+  // ignore: must_call_super
   void onInit() {
     // Skip WidgetsBinding observer and periodic timer setup.
   }

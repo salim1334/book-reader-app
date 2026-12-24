@@ -74,6 +74,12 @@
       "languageVersion": "3.4"
     },
     {
+      "name": "code_assets",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/code_assets-1.2.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
+    },
+    {
       "name": "collection",
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/collection-1.19.1",
       "packageUri": "lib/",
@@ -120,6 +126,12 @@
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/dio_web_adapter-2.2.0",
       "packageUri": "lib/",
       "languageVersion": "3.3"
+    },
+    {
+      "name": "extension",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/extension-1.0.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.9"
     },
     {
       "name": "fake_async",
@@ -224,10 +236,22 @@
       "languageVersion": "2.15"
     },
     {
+      "name": "glob",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/glob-2.2.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.3"
+    },
+    {
       "name": "google_fonts",
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/google_fonts-8.1.0",
       "packageUri": "lib/",
       "languageVersion": "3.9"
+    },
+    {
+      "name": "hooks",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/hooks-2.0.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
     },
     {
       "name": "http",
@@ -320,6 +344,12 @@
       "languageVersion": "3.8"
     },
     {
+      "name": "logging",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/logging-1.3.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.4"
+    },
+    {
       "name": "matcher",
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/matcher-0.12.17",
       "packageUri": "lib/",
@@ -348,6 +378,12 @@
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/mocktail-1.0.5",
       "packageUri": "lib/",
       "languageVersion": "2.12"
+    },
+    {
+      "name": "native_toolchain_c",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/native_toolchain_c-0.19.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
     },
     {
       "name": "package_config",
@@ -410,6 +446,12 @@
       "languageVersion": "3.2"
     },
     {
+      "name": "pdfx",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/pdfx-2.11.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.3"
+    },
+    {
       "name": "petitparser",
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/petitparser-7.0.2",
       "packageUri": "lib/",
@@ -438,6 +480,18 @@
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/posix-6.5.0",
       "packageUri": "lib/",
       "languageVersion": "3.0"
+    },
+    {
+      "name": "pub_semver",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/pub_semver-2.2.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.4"
+    },
+    {
+      "name": "record_use",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/record_use-0.6.0",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
     },
     {
       "name": "rxdart",
@@ -476,6 +530,12 @@
       "languageVersion": "3.10"
     },
     {
+      "name": "sqflite_common_ffi",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_common_ffi-2.4.0+3",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
+    },
+    {
       "name": "sqflite_darwin",
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_darwin-2.4.2",
       "packageUri": "lib/",
@@ -486,6 +546,12 @@
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/sqflite_platform_interface-2.4.0",
       "packageUri": "lib/",
       "languageVersion": "3.5"
+    },
+    {
+      "name": "sqlite3",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/sqlite3-3.5.2",
+      "packageUri": "lib/",
+      "languageVersion": "3.10"
     },
     {
       "name": "stack_trace",
@@ -534,6 +600,12 @@
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/typed_data-1.4.0",
       "packageUri": "lib/",
       "languageVersion": "3.5"
+    },
+    {
+      "name": "universal_platform",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/universal_platform-1.1.0",
+      "packageUri": "lib/",
+      "languageVersion": "2.12"
     },
     {
       "name": "url_launcher",

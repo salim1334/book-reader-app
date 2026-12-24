@@ -40,8 +40,9 @@ void main() {
           .thenAnswer((_) async => chapters);
       when(() => repository.getFavoritePages())
           .thenAnswer((_) async => pages);
+      when(() => repository.getBooksByIds(any())).thenAnswer((_) async => books);
 
-      final controller = FavoritesController();
+      final controller = FavoritesController(repository);
       Get.put(controller);
       await controller.load();
 
@@ -65,10 +66,11 @@ void main() {
           .thenAnswer((_) async => []);
       when(() => repository.getFavoritePages())
           .thenAnswer((_) async => []);
+      when(() => repository.getBooksByIds(any())).thenAnswer((_) async => []);
       when(() => repository.setBookFavorite('b1', false))
           .thenAnswer((_) async {});
 
-      final controller = FavoritesController();
+      final controller = FavoritesController(repository);
       Get.put(controller);
 
       await controller.removeBooksFavorite(book);

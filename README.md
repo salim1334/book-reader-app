@@ -12,25 +12,22 @@ Flutter mobile reader app for the Book Store system. It now has a working local 
 
 ## Quick start
 
-1. In `admin_panel/.env` set:
-   ```env
-   MOBILE_API_KEY=your-shared-key
-   ```
-2. In `mobile_app/.env` set:
-   ```env
-   # For a physical device use your dev machine's LAN IP and keep the trailing slash.
-   API_BASE_URL=http://192.168.1.100:3000/api/
-   API_KEY=your-shared-key
-   AUTHOR_ID=the-author-id-for-this-app
-   APP_ENV=development
-   ```
-   Then copy `.env.example` to `.env` if you haven't already; the file is bundled as an asset, so it must exist before building.
-3. Start the admin panel (`npm run dev` or `next dev`).
-4. Run the Flutter app:
-   ```bash
-   flutter pub get
-   flutter run
-   ```
+### Local development on a USB Android device
+
+Start the admin panel from its directory with `npm run dev`. Its MySQL connection is configured in `admin_panel/.env`.
+
+From the mobile app directory, forward the development port and launch Flutter:
+
+```powershell
+adb -s DEVICE_SERIAL reverse tcp:3000 tcp:3000
+flutter run -d DEVICE_SERIAL --dart-define=API_BASE_URL=http://127.0.0.1:3000/api/ --dart-define=APP_ENV=development
+```
+
+Use `adb devices` to find `DEVICE_SERIAL`. Repeat the reverse command after reconnecting the device. For an Android emulator, use `http://10.0.2.2:3000/api/` as the API URL. For Wi-Fi, use the computer's LAN IP and ensure port 3000 is reachable from the phone.
+
+The current `AppConfig` reads Dart defines at build time. Changing `mobile_app/.env` alone does not change the API URL. Supply `API_KEY` and `AUTHOR_ID` as Dart defines when using endpoints that require them.
+
+For a fresh local database, configure `DATABASE_URL` in `admin_panel/.env` and run `npx prisma migrate deploy` from the admin panel directory. Install Flutter dependencies with `flutter pub get` before launching the app.
 
 ## How it works
 

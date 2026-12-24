@@ -41,7 +41,6 @@ void main() {
     });
 
     test('respects status strings', () {
-      String? status;
       RemoteBook build(String s) => RemoteBook(
             id: 'b1',
             title: 'Title',
@@ -106,7 +105,7 @@ void main() {
       expect(book.type, 'TEXT');
       expect(book.swipeDirection, 'RTL');
       expect(book.version, 2);
-      expect(book.chaptersCount, 0);
+      expect(book.chaptersCount, isNull);
       expect(book.isPublished, true);
     });
   });

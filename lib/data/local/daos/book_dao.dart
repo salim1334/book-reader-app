@@ -2,11 +2,189 @@ import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/local/tables.dart';
 import 'package:sqflite/sqflite.dart';
 
+part 'audio_position_store.dart';
+part 'favorite_store.dart';
+part 'reading_store.dart';
+part 'download_queue_store.dart';
+
+abstract class _DatabaseAccess {
+  Database get _db;
+}
+
 /// Offline local DAO for the template schema.
-class BookDao {
+class BookDao extends _DatabaseAccess
+    with
+        _AudioPositionStore,
+        _FavoriteStore,
+        _ReadingStore,
+        _DownloadQueueStore {
   BookDao(this._db);
 
+  @override
   final Database _db;
+
+  Future<String?> getAppValue(String key) async {
+    final rows = await _db.query(
+      DbTables.appSettings,
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+
+  Future<void> setAppValue(String key, String value) async {
+    await _db.insert(DbTables.appSettings, {
+      'key': key,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<Set<String>> getPausedDownloads() async {
+    final rows = await _db.query(
+      DbTables.appSettings,
+      columns: ['key'],
+      where: 'key GLOB ?',
+      whereArgs: ['download_paused:*'],
+    );
+    return {
+      for (final row in rows)
+        (row['key'] as String).substring('download_paused:'.length),
+    };
+  }
+
+  Future<void> setDownloadPaused(String id, bool paused) async {
+    final key = 'download_paused:$id';
+    if (paused) {
+      await _db.insert(DbTables.appSettings, {
+        'key': key,
+        'value': '1',
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    } else {
+      await _db.delete(
+        DbTables.appSettings,
+        where: 'key = ?',
+        whereArgs: [key],
+      );
+    }
+  }
+
+  Future<int> _pdfRevision(DatabaseExecutor db, String bookId) async {
+    final rows = await db.query(
+      DbTables.localBooks,
+      columns: ['pdf_download_version', 'version'],
+      where: 'id = ?',
+      whereArgs: [bookId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['pdf_download_version'] as num?)?.toInt() ??
+        (rows.first['version'] as num?)?.toInt() ??
+        0;
+  }
+
+  Future<int> getPdfPosition(String bookId, {int? revision}) async =>
+      (await getPdfReadingInfo(bookId, revision: revision))?.page ?? 1;
+
+  Future<({int page, int? totalPages})?> getPdfReadingInfo(
+    String bookId, {
+    int? revision,
+  }) async {
+    final resolved = revision ?? await _pdfRevision(_db, bookId);
+    final rows = await _db.query(
+      DbTables.pdfPositions,
+      columns: ['page', 'page_count'],
+      where: 'book_id = ? AND pdf_revision = ?',
+      whereArgs: [bookId, resolved],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return (
+      page: (rows.first['page'] as num).toInt(),
+      totalPages: (rows.first['page_count'] as num?)?.toInt(),
+    );
+  }
+
+  Future<void> savePdfPosition(
+    String bookId,
+    int page, {
+    int? pageCount,
+    int? revision,
+  }) async {
+    if (page < 1 || (revision != null && revision < 0)) return;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await _db.transaction((txn) async {
+      final activeRevision = await _pdfRevision(txn, bookId);
+      final savedRevision = revision ?? activeRevision;
+      await txn.insert(DbTables.pdfPositions, {
+        'book_id': bookId,
+        'pdf_revision': savedRevision,
+        'page': page,
+        if (pageCount != null && pageCount > 0) 'page_count': pageCount,
+        'updated_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      // An older open reader must not replace the active revision's history.
+      if (savedRevision == activeRevision) {
+        await txn.insert(DbTables.readingHistory, {
+          'book_id': bookId,
+          'chapter_id': null,
+          'updated_at': now,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    });
+  }
+
+  Future<List<LocalPdfAudioPart>> getPdfAudioParts(String bookId) async {
+    final rows = await _db.query(
+      DbTables.pdfAudioParts,
+      where: 'book_id = ?',
+      whereArgs: [bookId],
+      orderBy: 'sort_order ASC, part_id ASC',
+    );
+    return rows
+        .map(
+          (row) => LocalPdfAudioPart(
+            id: row['part_id'] as String,
+            title: row['title'] as String,
+            filePath: row['file_path'] as String,
+            version: (row['recording_version'] as num).toInt(),
+            order: (row['sort_order'] as num).toInt(),
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> savePdfDownload(
+    String bookId,
+    String path,
+    int version,
+    List<LocalPdfAudioPart> parts,
+  ) async {
+    await _db.transaction((txn) async {
+      await txn.update(
+        DbTables.localBooks,
+        {'pdf_local_path': path, 'pdf_download_version': version},
+        where: 'id = ?',
+        whereArgs: [bookId],
+      );
+      await txn.delete(
+        DbTables.pdfAudioParts,
+        where: 'book_id = ?',
+        whereArgs: [bookId],
+      );
+      for (final part in parts) {
+        await txn.insert(DbTables.pdfAudioParts, {
+          'book_id': bookId,
+          'part_id': part.id,
+          'recording_version': part.version,
+          'title': part.title,
+          'file_path': part.filePath,
+          'sort_order': part.order,
+        });
+      }
+    });
+  }
 
   Future<bool> hasContent() async {
     final result = await _db.rawQuery(
@@ -15,32 +193,67 @@ class BookDao {
     return (result.first['c'] as int) > 0;
   }
 
-  Future<void> clearBookContent() async {
-    // Keep settings/user_settings and book/chapter metadata intact;
-    // remove downloaded content state so the user can re-download later.
-    await _db.delete(DbTables.bookmarks);
-    await _db.delete(DbTables.readingProgress);
-    await _db.delete(DbTables.downloadQueue);
-    await _db.delete(DbTables.downloadedAssets);
-    await _db.delete(DbTables.syncVersions);
+  Future<void> fillMissingScholarName(String bookId, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
     await _db.update(
-      DbTables.localChapters,
-      {
-        'is_downloaded': 0,
-        'content_text': null,
-        'content_segments_json': null,
-      },
+      DbTables.localBooks,
+      {'scholar_name': trimmed},
+      where: "id = ? AND (scholar_name IS NULL OR TRIM(scholar_name) = '')",
+      whereArgs: [bookId],
     );
+  }
+
+  /// Remove downloaded files' references while retaining personal state.
+  Future<void> clearBookContent({String? bookId}) async {
+    await _db.transaction((txn) async {
+      final chapterFilter = bookId == null
+          ? null
+          : 'chapter_id IN (SELECT id FROM ${DbTables.localChapters} WHERE book_id = ?)';
+      final args = bookId == null ? null : <Object?>[bookId];
+      await txn.delete(
+        DbTables.downloadedAssets,
+        where: chapterFilter,
+        whereArgs: args,
+      );
+      await txn.delete(
+        DbTables.downloadQueue,
+        where: bookId == null ? null : 'book_id = ?',
+        whereArgs: args,
+      );
+      await txn.delete(
+        DbTables.pdfAudioParts,
+        where: bookId == null ? null : 'book_id = ?',
+        whereArgs: args,
+      );
+      await txn.update(
+        DbTables.localBooks,
+        {
+          'pdf_local_path': null,
+          'pdf_download_version': null,
+          'cover_url': null,
+        },
+        where: bookId == null ? null : 'id = ?',
+        whereArgs: args,
+      );
+      await txn.update(
+        DbTables.localChapters,
+        {
+          'is_downloaded': 0,
+          'content_text': null,
+          'content_segments_json': null,
+        },
+        where: bookId == null ? null : 'book_id = ?',
+        whereArgs: args,
+      );
+      if (bookId == null) await txn.delete(DbTables.syncVersions);
+    });
   }
 
   Future<void> deleteBook(String bookId) async {
     // Foreign keys are enabled, so deleting the book cascades to chapters,
     // bookmarks, reading progress, downloaded assets, and queue entries.
-    await _db.delete(
-      DbTables.localBooks,
-      where: 'id = ?',
-      whereArgs: [bookId],
-    );
+    await _db.delete(DbTables.localBooks, where: 'id = ?', whereArgs: [bookId]);
   }
 
   Future<void> insertBooksAndChapters({
@@ -64,8 +277,21 @@ class BookDao {
     batch.insert(
       DbTables.localBooks,
       bookValues,
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+    if (existingBook.isNotEmpty) {
+      final metadata = Map<String, Object?>.from(bookValues)
+        ..remove('id')
+        ..remove('is_favorite')
+        ..remove('pdf_local_path')
+        ..remove('pdf_download_version');
+      batch.update(
+        DbTables.localBooks,
+        metadata,
+        where: 'id = ?',
+        whereArgs: [book.id],
+      );
+    }
     for (final ch in chapters) {
       final existingChapter = await _db.query(
         DbTables.localChapters,
@@ -86,8 +312,22 @@ class BookDao {
       batch.insert(
         DbTables.localChapters,
         chapterValues,
-        conflictAlgorithm: ConflictAlgorithm.replace,
+        conflictAlgorithm: ConflictAlgorithm.ignore,
       );
+      if (existingChapter.isNotEmpty) {
+        final metadata = Map<String, Object?>.from(chapterValues)
+          ..remove('id')
+          ..remove('is_favorite')
+          ..remove('is_downloaded')
+          ..remove('content_text')
+          ..remove('content_segments_json');
+        batch.update(
+          DbTables.localChapters,
+          metadata,
+          where: 'id = ?',
+          whereArgs: [ch.id],
+        );
+      }
     }
     await batch.commit(noResult: true);
   }
@@ -100,6 +340,10 @@ class BookDao {
       whereArgs: [chapter.id],
       limit: 1,
     );
+    if (existing.isNotEmpty) {
+      await updateChapterMetadata(chapter);
+      return;
+    }
     final isFavorite = existing.isEmpty
         ? chapter.isFavorite
         : (existing.first['is_favorite'] as num?)?.toInt() == 1;
@@ -112,7 +356,7 @@ class BookDao {
     await _db.insert(
       DbTables.localChapters,
       values,
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
   }
 
@@ -133,6 +377,10 @@ class BookDao {
       whereArgs: [book.id],
       limit: 1,
     );
+    if (existing.isNotEmpty) {
+      await updateBookMetadata(book);
+      return;
+    }
     final isFavorite = existing.isEmpty
         ? book.isFavorite
         : (existing.first['is_favorite'] as num?)?.toInt() == 1;
@@ -141,7 +389,7 @@ class BookDao {
     await _db.insert(
       DbTables.localBooks,
       values,
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
   }
 
@@ -152,6 +400,11 @@ class BookDao {
         'title': book.title,
         'description': book.description,
         'cover_url': book.coverUrl,
+        'pdf_path': book.pdfPath,
+        'chapter_count': book.chapterCount,
+        'category_name': book.categoryName,
+        'author_name': book.authorName,
+        'scholar_name': book.scholarName,
         'book_type': book.type.dbValue,
         'swipe_direction': book.swipeDirection.dbValue,
         'version': book.version,
@@ -168,12 +421,55 @@ class BookDao {
         'title': book.title,
         'description': book.description,
         'cover_url': book.coverUrl,
+        'pdf_path': book.pdfPath,
+        'chapter_count': book.chapterCount,
+        'category_name': book.categoryName,
+        'author_name': book.authorName,
+        'scholar_name': book.scholarName,
         'book_type': book.type.dbValue,
         'swipe_direction': book.swipeDirection.dbValue,
       },
       where: 'id = ?',
       whereArgs: [book.id],
     );
+  }
+
+  /// Commit a catalog page in one platform batch. Existing content paths,
+  /// versions and personal flags are owned by the download and user stores.
+  Future<void> saveCatalogPage(
+    List<LocalBook> books,
+    Set<String> existing,
+  ) async {
+    if (books.isEmpty) return;
+    final batch = _db.batch();
+    for (final book in books) {
+      if (existing.contains(book.id)) {
+        batch.update(
+          DbTables.localBooks,
+          {
+            'title': book.title,
+            'description': book.description,
+            'cover_url': book.coverUrl,
+            'pdf_path': book.pdfPath,
+            'chapter_count': book.chapterCount,
+            'category_name': book.categoryName,
+            'author_name': book.authorName,
+            'scholar_name': book.scholarName,
+            'book_type': book.type.dbValue,
+            'swipe_direction': book.swipeDirection.dbValue,
+          },
+          where: 'id = ?',
+          whereArgs: [book.id],
+        );
+      } else {
+        batch.insert(
+          DbTables.localBooks,
+          book.toDb(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    }
+    await batch.commit(noResult: true);
   }
 
   Future<void> updateBookVersion(String bookId, int version) async {
@@ -240,129 +536,112 @@ class BookDao {
     );
   }
 
-  Future<bool> isBookFavorite(String bookId) async {
-    final rows = await _db.query(
-      DbTables.localBooks,
-      columns: ['is_favorite'],
-      where: 'id = ?',
-      whereArgs: [bookId],
-      limit: 1,
-    );
-    return (rows.isEmpty ? null : rows.first['is_favorite'] as num?)?.toInt() == 1;
-  }
-
-  Future<void> setBookFavorite(String bookId, bool favorite) async {
-    await _db.update(
-      DbTables.localBooks,
-      {'is_favorite': favorite ? 1 : 0},
-      where: 'id = ?',
-      whereArgs: [bookId],
-    );
-  }
-
-  Future<bool> isChapterFavorite(String chapterId) async {
-    final rows = await _db.query(
-      DbTables.localChapters,
-      columns: ['is_favorite'],
-      where: 'id = ?',
-      whereArgs: [chapterId],
-      limit: 1,
-    );
-    return (rows.isEmpty ? null : rows.first['is_favorite'] as num?)?.toInt() == 1;
-  }
-
-  Future<void> setChapterFavorite(String chapterId, bool favorite) async {
-    await _db.update(
-      DbTables.localChapters,
-      {'is_favorite': favorite ? 1 : 0},
-      where: 'id = ?',
-      whereArgs: [chapterId],
-    );
-  }
-
-  Future<List<LocalBook>> getFavoriteBooks() async {
-    final rows = await _db.query(
-      DbTables.localBooks,
-      where: 'is_favorite = 1',
-      orderBy: 'id ASC',
-    );
-    return rows.map((e) => LocalBook.fromDb(e)).toList();
-  }
-
-  Future<List<LocalChapter>> getFavoriteChapters({String? bookId}) async {
-    String? where;
-    List<Object?>? whereArgs;
-    if (bookId != null) {
-      where = 'is_favorite = 1 AND book_id = ?';
-      whereArgs = [bookId];
-    } else {
-      where = 'is_favorite = 1';
-    }
-    final rows = await _db.query(
-      DbTables.localChapters,
-      where: where,
-      whereArgs: whereArgs,
-      orderBy: 'book_id ASC, sort_order ASC',
-    );
-    return rows.map((e) => LocalChapter.fromDb(e)).toList();
-  }
-
-  Future<bool> isPageFavorite({
-    required String bookId,
-    required String chapterId,
-    required int pageIndex,
-  }) async {
-    final rows = await _db.query(
-      DbTables.favoritePages,
-      where: 'book_id = ? AND chapter_id = ? AND page_index = ?',
-      whereArgs: [bookId, chapterId, pageIndex],
-      limit: 1,
-    );
-    return rows.isNotEmpty;
-  }
-
-  Future<void> setPageFavorite({
-    required String bookId,
-    required String chapterId,
-    required int pageIndex,
-    required bool favorite,
-  }) async {
-    if (!favorite) {
-      await _db.delete(
-        DbTables.favoritePages,
-        where: 'book_id = ? AND chapter_id = ? AND page_index = ?',
-        whereArgs: [bookId, chapterId, pageIndex],
-      );
-      return;
-    }
-    await _db.insert(
-      DbTables.favoritePages,
-      {
-        'book_id': bookId,
-        'chapter_id': chapterId,
-        'page_index': pageIndex,
-        'created_at': DateTime.now().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
-  }
-
-  Future<List<Map<String, Object?>>> getFavoritePages({String? bookId}) async {
-    final where = bookId == null ? '' : 'WHERE fp.book_id = ?';
-    final args = bookId == null ? <Object?>[] : <Object?>[bookId];
-    return _db.rawQuery('''
-      SELECT fp.*, b.title as book_title, c.title as chapter_title
-      FROM ${DbTables.favoritePages} fp
-      JOIN ${DbTables.localBooks} b ON fp.book_id = b.id
-      JOIN ${DbTables.localChapters} c ON fp.chapter_id = c.id
-      $where
-      ORDER BY fp.created_at DESC
-    ''', args);
-  }
-
   Future<List<LocalBook>> getBooks() async {
     final rows = await _db.query(DbTables.localBooks, orderBy: 'id ASC');
     return rows.map((e) => LocalBook.fromDb(e)).toList();
+  }
+
+  /// Browse in stable ID order without loading the entire catalog.
+  Future<List<LocalBook>> getBooksPage({
+    String? after,
+    String? query,
+    LocalBookType? type,
+    String? category,
+    bool downloadedOnly = false,
+    int limit = 40,
+  }) async {
+    final clauses = <String>[];
+    final args = <Object?>[];
+    if (after != null) {
+      clauses.add('b.id > ?');
+      args.add(after);
+    }
+    if (query != null && query.isNotEmpty) {
+      clauses.add("b.title LIKE ? ESCAPE '\\'");
+      final escaped = query
+          .replaceAll('\\', '\\\\')
+          .replaceAll('%', '\\%')
+          .replaceAll('_', '\\_');
+      args.add('%$escaped%');
+    }
+    if (type != null) {
+      clauses.add('b.book_type = ?');
+      args.add(type.dbValue);
+    }
+    if (category != null) {
+      if (category.startsWith('catalog:')) {
+        clauses.add('LOWER(TRIM(b.category_name)) = ?');
+        args.add(category.substring(8));
+      } else {
+        clauses.add("(b.category_name IS NULL OR TRIM(b.category_name) = '')");
+      }
+    }
+    if (downloadedOnly) {
+      clauses.add("""((b.book_type = 'PDF' AND b.pdf_local_path IS NOT NULL)
+        OR (b.book_type != 'PDF'
+          AND EXISTS (SELECT 1 FROM ${DbTables.localChapters} c WHERE c.book_id = b.id)
+          AND NOT EXISTS (SELECT 1 FROM ${DbTables.localChapters} c
+            WHERE c.book_id = b.id AND c.is_downloaded = 0)))""");
+    }
+    final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')}';
+    final rows = await _db.rawQuery(
+      'SELECT b.* FROM ${DbTables.localBooks} b $where ORDER BY b.id ASC LIMIT ?',
+      [...args, limit.clamp(1, 101)],
+    );
+    return rows.map(LocalBook.fromDb).toList();
+  }
+
+  Future<List<String?>> getCatalogCategories() async {
+    final rows = await _db.rawQuery(
+      'SELECT DISTINCT category_name FROM ${DbTables.localBooks} ORDER BY category_name COLLATE NOCASE',
+    );
+    return [for (final row in rows) row['category_name'] as String?];
+  }
+
+  /// One aggregate query for collection cards, including books without chapters.
+  Future<Map<String, ({bool downloaded, double progress, bool favorite})>>
+  getCatalogStats({Set<String>? ids}) async {
+    if (ids != null && ids.isEmpty) return {};
+    final values = ids?.toList();
+    if (values != null && values.length > 500) {
+      final result =
+          <String, ({bool downloaded, double progress, bool favorite})>{};
+      for (var i = 0; i < values.length; i += 500) {
+        result.addAll(
+          await getCatalogStats(ids: values.skip(i).take(500).toSet()),
+        );
+      }
+      return result;
+    }
+    final filter = values == null
+        ? ''
+        : 'WHERE b.id IN (${List.filled(values.length, '?').join(',')})';
+    final rows = await _db.rawQuery('''
+      SELECT b.id, b.book_type, b.pdf_local_path, b.is_favorite,
+        COUNT(c.id) AS chapters,
+        SUM(CASE WHEN c.is_downloaded = 1 THEN 1 ELSE 0 END) AS downloaded,
+        COALESCE(SUM(r.chapter_progress_percent), 0.0) AS progress
+      FROM ${DbTables.localBooks} b
+      LEFT JOIN ${DbTables.localChapters} c ON c.book_id = b.id
+      LEFT JOIN ${DbTables.readingProgress} r
+        ON r.book_id = b.id AND r.chapter_id = c.id
+      $filter GROUP BY b.id
+    ''', values ?? const []);
+    return {
+      for (final row in rows)
+        row['id'] as String: (
+          downloaded: row['book_type'] == 'PDF'
+              ? row['pdf_local_path'] != null
+              : (row['chapters'] as num) > 0 &&
+                    row['downloaded'] == row['chapters'],
+          progress: (row['chapters'] as num) > 0
+              ? ((row['progress'] as num) / (row['chapters'] as num))
+                    .clamp(0.0, 1.0)
+                    .toDouble()
+              : 0.0,
+          favorite: row['is_favorite'] == 1,
+        ),
+    };
   }
 
   Future<LocalBook?> getBook(String id) async {
@@ -374,6 +653,54 @@ class BookDao {
     );
     if (rows.isEmpty) return null;
     return LocalBook.fromDb(rows.first);
+  }
+
+  Future<List<LocalBook>> getBooksByIds(Set<String> ids) async {
+    final result = <LocalBook>[];
+    final values = ids.toList();
+    // Stay below SQLite's variable limit on older Android versions.
+    for (var start = 0; start < values.length; start += 500) {
+      final batch = values.skip(start).take(500).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      final rows = await _db.query(
+        DbTables.localBooks,
+        where: 'id IN ($placeholders)',
+        whereArgs: batch,
+      );
+      result.addAll(rows.map(LocalBook.fromDb));
+    }
+    return result;
+  }
+
+  /// Counts all chapters in one query for download lists.
+  Future<Map<String, ({int total, int downloaded})>> getChapterCounts() async {
+    final rows = await _db.rawQuery('''
+        SELECT book_id, COUNT(*) AS total, SUM(is_downloaded) AS downloaded
+        FROM ${DbTables.localChapters} GROUP BY book_id
+    ''');
+    return {
+      for (final row in rows)
+        row['book_id'] as String: (
+          total: (row['total'] as num).toInt(),
+          downloaded: (row['downloaded'] as num?)?.toInt() ?? 0,
+        ),
+    };
+  }
+
+  Future<List<LocalChapter>> getChaptersByIds(Set<String> ids) async {
+    final result = <LocalChapter>[];
+    final values = ids.toList();
+    for (var start = 0; start < values.length; start += 500) {
+      final batch = values.skip(start).take(500).toList();
+      final placeholders = List.filled(batch.length, '?').join(',');
+      final rows = await _db.query(
+        DbTables.localChapters,
+        where: 'id IN ($placeholders)',
+        whereArgs: batch,
+      );
+      result.addAll(rows.map(LocalChapter.fromDb));
+    }
+    return result;
   }
 
   Future<List<LocalChapter>> getChapters(String bookId) async {
@@ -419,129 +746,6 @@ class BookDao {
     return rows.map((e) => LocalChapter.fromDb(e)).toList();
   }
 
-  Future<void> saveReadingProgress({
-    required String bookId,
-    required String chapterId,
-    required int lastPositionMs,
-    required int lastPageIndex,
-    double chapterProgressPercent = 0.0,
-  }) async {
-    await _db.transaction((txn) async {
-      final existing = await txn.query(
-        DbTables.readingProgress,
-        where: 'book_id = ? AND chapter_id = ?',
-        whereArgs: [bookId, chapterId],
-        limit: 1,
-      );
-
-      final current = existing.isEmpty ? null : existing.first;
-      final storedPageIndex = (current?['last_page_index'] as num?)?.toInt() ?? 0;
-      final storedPositionMs = (current?['last_position_ms'] as num?)?.toInt() ?? 0;
-      final storedProgress = (current?['chapter_progress_percent'] as num?)?.toDouble() ?? 0.0;
-
-      await txn.insert(DbTables.readingProgress, {
-        'book_id': bookId,
-        'chapter_id': chapterId,
-        'last_position_ms': lastPositionMs > storedPositionMs ? lastPositionMs : storedPositionMs,
-        'last_page_index': lastPageIndex > storedPageIndex ? lastPageIndex : storedPageIndex,
-        'chapter_progress_percent': chapterProgressPercent.clamp(0.0, 1.0) > storedProgress
-            ? chapterProgressPercent.clamp(0.0, 1.0)
-            : storedProgress,
-        'updated_at': DateTime.now().toIso8601String(),
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-    });
-  }
-
-  Future<bool> hasReadingProgress() async {
-    final rows = await _db.query(DbTables.readingProgress, limit: 1);
-    return rows.isNotEmpty;
-  }
-
-  Future<Map<String, Object?>?> getLastReadingProgress() async {
-    final rows = await _db.query(
-      DbTables.readingProgress,
-      orderBy: 'updated_at DESC',
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return rows.first;
-  }
-
-  Future<Map<String, Object?>?> getReadingProgress({
-    required String bookId,
-    required String chapterId,
-  }) async {
-    final rows = await _db.query(
-      DbTables.readingProgress,
-      where: 'book_id = ? AND chapter_id = ?',
-      whereArgs: [bookId, chapterId],
-      limit: 1,
-    );
-    if (rows.isEmpty) return null;
-    return rows.first;
-  }
-
-  Future<double> getBookProgressPercent(String bookId) async {
-    final rows = await _db.rawQuery('''
-      SELECT
-        COALESCE(SUM(r.chapter_progress_percent), 0.0) / NULLIF(COUNT(c.id), 0) as book_progress
-      FROM ${DbTables.localChapters} c
-      LEFT JOIN ${DbTables.readingProgress} r ON c.id = r.chapter_id
-      WHERE c.book_id = ?
-    ''', [bookId]);
-    return (rows.first['book_progress'] as num?)?.toDouble() ?? 0.0;
-  }
-
-  Future<Map<String, double>> getChaptersProgressPercent(String bookId) async {
-    final rows = await _db.query(
-      DbTables.readingProgress,
-      columns: ['chapter_id', 'chapter_progress_percent'],
-      where: 'book_id = ?',
-      whereArgs: [bookId],
-    );
-    return {
-      for (final row in rows)
-        row['chapter_id']!.toString(): (row['chapter_progress_percent'] as num?)?.toDouble() ?? 0.0,
-    };
-  }
-
-  Future<void> clearReadingProgress() async {
-    await _db.delete(DbTables.readingProgress);
-  }
-
-  Future<bool> isBookmarked({
-    required String bookId,
-    required String chapterId,
-  }) async {
-    final rows = await _db.query(
-      DbTables.bookmarks,
-      where: 'book_id = ? AND chapter_id = ?',
-      whereArgs: [bookId, chapterId],
-      limit: 1,
-    );
-    return rows.isNotEmpty;
-  }
-
-  Future<void> toggleBookmark({
-    required String bookId,
-    required String chapterId,
-  }) async {
-    final exists = await isBookmarked(bookId: bookId, chapterId: chapterId);
-    if (exists) {
-      await _db.delete(
-        DbTables.bookmarks,
-        where: 'book_id = ? AND chapter_id = ?',
-        whereArgs: [bookId, chapterId],
-      );
-    } else {
-      await _db.insert(DbTables.bookmarks, {
-        'book_id': bookId,
-        'chapter_id': chapterId,
-        'created_at': DateTime.now().toIso8601String(),
-      });
-    }
-  }
-
   Future<int> countBooks() async {
     final r = await _db.rawQuery(
       'SELECT COUNT(*) as c FROM ${DbTables.localBooks}',
@@ -563,19 +767,19 @@ class BookDao {
     int? sortOrder,
     double? audioStartTime,
     double? audioEndTime,
+    String? audioPartId,
+    int? recordingVersion,
   }) async {
-    await _db.insert(
-      DbTables.downloadedAssets,
-      {
-        'chapter_id': chapterId,
-        'asset_type': assetType,
-        'sort_order': sortOrder,
-        'file_path': filePath,
-        'audio_start_time': audioStartTime,
-        'audio_end_time': audioEndTime,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _db.insert(DbTables.downloadedAssets, {
+      'chapter_id': chapterId,
+      'asset_type': assetType,
+      'sort_order': sortOrder,
+      'file_path': filePath,
+      'audio_start_time': audioStartTime,
+      'audio_end_time': audioEndTime,
+      'audio_part_id': audioPartId,
+      'recording_version': recordingVersion,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<List<Map<String, Object?>>> getDownloadedAssets(
@@ -602,6 +806,7 @@ class BookDao {
   Future<void> deleteDownloadedAssets(
     String chapterId, {
     String? assetType,
+    String? filePath,
   }) async {
     String? where;
     List<Object?>? whereArgs;
@@ -612,89 +817,14 @@ class BookDao {
       where = 'chapter_id = ?';
       whereArgs = [chapterId];
     }
+    if (filePath != null) {
+      where = '$where AND file_path = ?';
+      whereArgs.add(filePath);
+    }
     await _db.delete(
       DbTables.downloadedAssets,
       where: where,
       whereArgs: whereArgs,
-    );
-  }
-
-  Future<void> insertQueueItem({
-    required String chapterId,
-    required String bookId,
-    required String status,
-    double progress = 0.0,
-    int retryCount = 0,
-  }) async {
-    await _db.insert(
-      DbTables.downloadQueue,
-      {
-        'chapter_id': chapterId,
-        'book_id': bookId,
-        'status': status,
-        'progress': progress,
-        'retry_count': retryCount,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<void> updateQueueStatus({
-    required String chapterId,
-    required String status,
-    double? progress,
-    int? retryCount,
-  }) async {
-    final values = <String, Object?>{
-      'status': status,
-      'progress': progress,
-      'retry_count': retryCount,
-    }..removeWhere((_, v) => v == null);
-    await _db.update(
-      DbTables.downloadQueue,
-      values,
-      where: 'chapter_id = ?',
-      whereArgs: [chapterId],
-    );
-  }
-
-  Future<void> incrementRetryCount(String chapterId) async {
-    await _db.rawUpdate(
-      'UPDATE ${DbTables.downloadQueue} SET retry_count = retry_count + 1 WHERE chapter_id = ?',
-      [chapterId],
-    );
-  }
-
-  Future<Map<String, Object?>?> getQueueItem(String chapterId) async {
-    final rows = await _db.query(
-      DbTables.downloadQueue,
-      where: 'chapter_id = ?',
-      whereArgs: [chapterId],
-      limit: 1,
-    );
-    return rows.isEmpty ? null : rows.first;
-  }
-
-  Future<List<Map<String, Object?>>> getQueue({String? status}) async {
-    String? where;
-    List<Object?>? whereArgs;
-    if (status != null) {
-      where = 'status = ?';
-      whereArgs = [status];
-    }
-    return _db.query(
-      DbTables.downloadQueue,
-      where: where,
-      whereArgs: whereArgs,
-      orderBy: 'chapter_id ASC',
-    );
-  }
-
-  Future<void> deleteQueueItem(String chapterId) async {
-    await _db.delete(
-      DbTables.downloadQueue,
-      where: 'chapter_id = ?',
-      whereArgs: [chapterId],
     );
   }
 }

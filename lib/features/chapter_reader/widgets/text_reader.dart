@@ -19,7 +19,6 @@ class TextReader extends GetView<TextReaderController> {
       final isLandscape = orientation == Orientation.landscape;
       // final immersive = chapterController.isImmersiveMode.value;
 
-      final hasAudio = controller.hasAudio.value;
       final scale = settings.fontSizeScale.value;
 
       final baseStyle = Theme.of(context).textTheme.bodyLarge;
@@ -34,8 +33,6 @@ class TextReader extends GetView<TextReaderController> {
         contentText: contentText,
         baseStyle: scaledStyle,
         scale: scale,
-        hasAudio: hasAudio,
-        currentIndex: controller.currentSegmentIndex.value,
         segmentKeys: controller.segmentKeys,
       );
 
@@ -118,8 +115,6 @@ class TextReader extends GetView<TextReaderController> {
     required String? contentText,
     required TextStyle? baseStyle,
     required double scale,
-    required bool hasAudio,
-    required int currentIndex,
     required List<GlobalKey> segmentKeys,
   }) {
     final theme = Theme.of(context);
@@ -140,11 +135,9 @@ class TextReader extends GetView<TextReaderController> {
 
     final items = <Widget>[];
     for (var i = 0; i < pages.length; i++) {
-      final isCurrent = hasAudio && i == currentIndex;
       items.add(
         _buildPageBlock(
           content: pages[i],
-          isCurrent: isCurrent,
           isLast: i == pages.length - 1,
           baseStyle: baseStyle,
           scale: scale,
@@ -158,7 +151,6 @@ class TextReader extends GetView<TextReaderController> {
 
   Widget _buildPageBlock({
     required String content,
-    required bool isCurrent,
     required bool isLast,
     required TextStyle? baseStyle,
     required double scale,
@@ -175,7 +167,6 @@ class TextReader extends GetView<TextReaderController> {
         .map(
           (line) => _buildLine(
             content: line,
-            isCurrent: isCurrent,
             baseStyle: baseStyle,
             scale: scale,
             theme: theme,
@@ -199,7 +190,6 @@ class TextReader extends GetView<TextReaderController> {
 
   Widget _buildLine({
     required String content,
-    required bool isCurrent,
     required TextStyle? baseStyle,
     required double scale,
     required ThemeData theme,
@@ -212,22 +202,15 @@ class TextReader extends GetView<TextReaderController> {
 
     if (isTitle) {
       style = style.copyWith(
-        fontSize: (baseStyle?.fontSize ?? 16.0) * scale * 1.6,
+        fontSize: (baseStyle?.fontSize ?? 16.0) * 1.6,
         fontWeight: FontWeight.bold,
         color: theme.colorScheme.onSurface,
       );
     } else if (isSubtitle) {
       style = style.copyWith(
-        fontSize: (baseStyle?.fontSize ?? 16.0) * scale * 1.3,
+        fontSize: (baseStyle?.fontSize ?? 16.0) * 1.3,
         fontWeight: FontWeight.w600,
         color: theme.colorScheme.onSurface.withValues(alpha: 0.9),
-      );
-    }
-
-    if (isCurrent) {
-      style = style.copyWith(
-        fontWeight: FontWeight.bold,
-        color: theme.colorScheme.primary,
       );
     }
 

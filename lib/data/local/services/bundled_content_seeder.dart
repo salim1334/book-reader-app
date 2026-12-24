@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:book_store/core/constants/app_enums.dart';
+import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/data/local/daos/book_dao.dart';
 import 'package:book_store/data/local/daos/settings_dao.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
@@ -42,7 +41,18 @@ class BundledContentSeeder {
     );
 
     final alreadySeeded = await _settingsDao.getBool(_flagKey);
-    if (alreadySeeded) return;
+    if (alreadySeeded) {
+      // Apply new manifest metadata to existing installs without reseeding
+      // downloaded content or overwriting a scholar name from the server.
+      for (final raw in books) {
+        final book = raw as Map<String, dynamic>;
+        final scholar = book['scholarName']?.toString();
+        if (scholar != null) {
+          await _dao.fillMissingScholarName(book['id'] as String, scholar);
+        }
+      }
+      return;
+    }
 
     try {
       for (final raw in books) {
@@ -53,8 +63,8 @@ class BundledContentSeeder {
       // permanently skip seeding.
       // debugPrint('BundledContentSeeder: ✅✅✅✅✅✅✅ seeded ${books.length} book(s)');
       await _settingsDao.setBool(_flagKey, true);
-    } catch (e, st) {
-      debugPrint('BundledContentSeeder: ❌❌❌❌❌❌❌❌ failed to seed bundled content: $e\n$st');
+    } catch (e) {
+      AppLog.error('bundled_content.seed_failed', e);
     }
   }
 
@@ -100,6 +110,11 @@ class BundledContentSeeder {
         title: raw['title'] as String,
         description: raw['description'] as String?,
         coverUrl: coverPath,
+        pdfPath: raw['pdfPath'] as String?,
+        chapterCount: chapters.length,
+        categoryName: raw['categoryName']?.toString(),
+        authorName: raw['authorName']?.toString(),
+        scholarName: raw['scholarName']?.toString(),
         type: bookType,
         swipeDirection: swipeDirection,
         version: (raw['version'] as num?)?.toInt() ?? 1,
@@ -154,6 +169,8 @@ class BundledContentSeeder {
             sortOrder: pageSortOrder,
             audioStartTime: pageAudioStart,
             audioEndTime: pageAudioEnd,
+            audioPartId: 'bundled:$pageAudioAsset',
+            recordingVersion: (page['audioVersion'] as num?)?.toInt() ?? 0,
           );
         }
       }
@@ -171,6 +188,10 @@ class BundledContentSeeder {
           chapterId: chapterId,
           assetType: 'AUDIO',
           filePath: localPath,
+          audioPartId: (audio['id']?.toString().isNotEmpty ?? false)
+              ? audio['id'].toString()
+              : 'bundled:${audio['audioPath'] ?? audio['audioAsset'] ?? localPath}',
+          recordingVersion: (audio['version'] as num?)?.toInt() ?? 0,
         );
       }
     }

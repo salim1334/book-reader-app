@@ -1,8 +1,13 @@
+import 'package:book_store/core/logging/app_log.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
+import 'package:book_store/core/models/audio_queue.dart';
+import 'package:book_store/core/utils/reader_audio_tracks.dart';
+import 'package:book_store/core/utils/asset_url.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/remote/models/remote_book.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
@@ -10,8 +15,10 @@ import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/features/book_details/presentation/arguments/book_details_args.dart';
 import 'package:book_store/features/chapter_reader/presentation/arguments/chapter_reader_args.dart';
 import 'package:book_store/routes/app_routes.dart';
+import 'package:book_store/features/reader/screens/pdf_reader_screen.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import 'package:get/get.dart';
 
 class BookDetailsController extends GetxController {
@@ -24,22 +31,57 @@ class BookDetailsController extends GetxController {
 
   final book = Rxn<LocalBook>();
   final chapters = <LocalChapter>[].obs;
+  final pdfTracks = <AudioTrack>[].obs;
+  final pdfPage = Rxn<int>();
+  final pdfTotalPages = Rxn<int>();
+
+  List<AudioTrack> get availablePdfTracks {
+    final local = pdfTracks.toList();
+    final remote = remoteBook.value;
+    final current = book.value;
+    if (remote == null || current == null) return local;
+    final localById = {for (final track in local) track.partId: track};
+    return [
+      for (final part in remote.audioParts)
+        if (part.id.isNotEmpty && part.audioPath.isNotEmpty)
+          if (localById[part.id]?.recordingVersion == part.version)
+            localById[part.id]!
+          else
+            AudioTrack(
+              id: '${part.id}:${part.version}',
+              title: part.title.isEmpty
+                  ? 'Part ${remote.audioParts.indexOf(part) + 1}'
+                  : part.title,
+              subtitle: current.title,
+              remoteUrl: resolveAssetUrl(part.audioPath),
+              coverUrl: coverArtUri(current),
+              metadata: {
+                'partId': part.id,
+                'recordingVersion': part.version,
+                'bookId': current.id,
+              },
+            ),
+    ];
+  }
+
   final isLoading = true.obs;
   final errorMessage = Rxn<String>();
   final remoteBook = Rxn<RemoteBook>();
   final hasUpdate = false.obs;
+  final isPdfDownloading = false.obs;
   final outdatedChapterIds = <String>[].obs;
   // was: final downloadingChapterId = Rxn<String>();
   final downloadingChapterIds = <String>{}.obs;
   final isOffline = false.obs;
   final bookProgressPercent = 0.0.obs;
+  final resumeChapterId = Rxn<String>();
   final chapterProgress = <String, double>{}.obs;
   final isBookFavorite = false.obs;
   final chapterFavoriteStates = <String, bool>{}.obs;
-  
+
   /// Set of chapter IDs currently in the download queue.
   final queuedChapterIds = <String>{}.obs;
-  
+
   /// The chapter ID currently being downloaded (for UI display).
   final currentDownloadingChapterId = Rxn<String>();
 
@@ -74,6 +116,12 @@ class BookDetailsController extends GetxController {
 
       if (localBook != null) book.value = localBook;
       chapters.value = localChapters;
+      if (book.value?.type == LocalBookType.pdf) {
+        final parts = await _repository.getPdfAudioParts(initialBook.id);
+        pdfTracks.assignAll(pdfAudioTracks(parts, book.value));
+      } else {
+        pdfTracks.clear();
+      }
       await _loadProgress();
       await _loadFavoriteStates();
 
@@ -121,7 +169,7 @@ class BookDetailsController extends GetxController {
       if (book.value == null && !silent) {
         errorMessage.value = 'Failed to load book details: $e';
       }
-      debugPrint('BookDetailsController.loadData error: $e');
+      AppLog.error('bookdetailscontroller_loaddata_error', e);
     }
   }
 
@@ -129,6 +177,15 @@ class BookDetailsController extends GetxController {
     bookProgressPercent.value = await _repository.getBookProgressPercent(
       initialBook.id,
     );
+    if (book.value?.type == LocalBookType.pdf) {
+      final info = await _repository.getPdfReadingInfo(initialBook.id);
+      pdfPage.value = info?.page;
+      pdfTotalPages.value = info?.totalPages;
+    } else {
+      resumeChapterId.value = await _repository.getLastDownloadedChapterId(
+        initialBook.id,
+      );
+    }
     chapterProgress.assignAll(
       await _repository.getChaptersProgressPercent(initialBook.id),
     );
@@ -136,11 +193,9 @@ class BookDetailsController extends GetxController {
 
   Future<void> _loadFavoriteStates() async {
     isBookFavorite.value = await _repository.isBookFavorite(initialBook.id);
-    final states = <String, bool>{};
-    for (final chapter in chapters) {
-      states[chapter.id] = await _repository.isChapterFavorite(chapter.id);
-    }
-    chapterFavoriteStates.assignAll(states);
+    chapterFavoriteStates.assignAll({
+      for (final chapter in chapters) chapter.id: chapter.isFavorite,
+    });
   }
 
   Future<void> toggleBookFavorite() async {
@@ -191,6 +246,7 @@ class BookDetailsController extends GetxController {
     downloadingChapterIds.add(chapter.id);
     try {
       await _syncManager.downloadChapter(chapter.id);
+      if (_syncManager.interruptedChapterIds.remove(chapter.id)) return;
       SnackbarHelper.show(AppTexts.bookDetailsChapterDownloaded(chapter.title));
     } on StorageFullException catch (e) {
       SnackbarHelper.show(e.toString());
@@ -199,6 +255,71 @@ class BookDetailsController extends GetxController {
     } finally {
       downloadingChapterIds.remove(chapter.id);
       await loadData();
+    }
+  }
+
+  Future<void> downloadPdf() => downloadWholeBook();
+
+  Future<void> downloadWholeBook() async {
+    final current = book.value;
+    if (current == null || isPdfDownloading.value) return;
+    isPdfDownloading.value = true;
+    try {
+      if (_syncManager.pausedBookIds.contains(current.id)) {
+        await _syncManager.resumeBook(current.id);
+      } else {
+        await _syncManager.downloadBook(current.id);
+      }
+      await loadData(silent: true);
+    } on StorageFullException catch (e) {
+      SnackbarHelper.show(e.toString());
+    } on DioException catch (e) {
+      if (!CancelToken.isCancel(e)) {
+        SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+      }
+    } catch (_) {
+      SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+    } finally {
+      isPdfDownloading.value = false;
+    }
+  }
+
+  Future<void> resumeBookDownload() async {
+    final current = book.value;
+    if (current == null) return;
+    try {
+      await _syncManager.resumeBook(current.id);
+      await loadData(silent: true);
+    } on StorageFullException catch (e) {
+      SnackbarHelper.show(e.toString());
+    } on DioException catch (e) {
+      if (!CancelToken.isCancel(e)) {
+        SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+      }
+    } catch (_) {
+      SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+    }
+  }
+
+  Future<void> openPdf() async {
+    final current = book.value;
+    final path = current?.localPdfPath;
+    if (current == null || path == null || !await File(path).exists()) {
+      await downloadPdf();
+      return;
+    }
+    try {
+      final page = await _repository.getPdfPosition(current.id);
+      Get.toNamed(
+        Routes.pdfReader,
+        arguments: PdfReaderArgs(
+          bookId: current.id,
+          pdfPath: path,
+          initialPage: page,
+        ),
+      );
+    } catch (_) {
+      SnackbarHelper.show('Could not open the saved reading position.');
     }
   }
 
@@ -224,7 +345,7 @@ class BookDetailsController extends GetxController {
     _progressSubscription = _progressService.progressUpdates.listen(
       _onProgressUpdate,
       onError: (e) =>
-          debugPrint('BookDetailsController progress stream error: $e'),
+          AppLog.error('bookdetailscontroller_progress_stream_error', e),
     );
   }
 
@@ -244,9 +365,9 @@ class BookDetailsController extends GetxController {
   void _syncDownloadStateFromManager() {
     final bookChapterIds = chapters.map((c) => c.id).toSet();
 
-    queuedChapterIds.value = _syncManager.queuedChapterIds
-        .where((id) => bookChapterIds.contains(id))
-        .toSet();
+    queuedChapterIds.assignAll(
+      _syncManager.queuedChapterIds.where((id) => bookChapterIds.contains(id)),
+    );
 
     final currentChapterId = _syncManager.currentDownloadingChapterId.value;
     currentDownloadingChapterId.value =
@@ -260,6 +381,7 @@ class BookDetailsController extends GetxController {
 
     // Instantly update the affected chapter and overall book progress.
     chapterProgress[update.chapterId] = update.chapterProgressPercent;
+    resumeChapterId.value = update.chapterId;
     bookProgressPercent.value = update.bookProgressPercent;
   }
 

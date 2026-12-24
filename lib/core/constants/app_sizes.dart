@@ -14,4 +14,8 @@ abstract final class AppSizes {
   static const double cardRadius = 16;
   static const double cardRadiusLg = 24;
   static const double appBarHeight = 56;
+  static const double touchTarget = 48;
+  static const double chipRadius = 20;
+  static const double coverRadius = 8;
+  static const double iconSize = 24;
 }

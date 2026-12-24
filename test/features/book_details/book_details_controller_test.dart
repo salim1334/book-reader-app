@@ -4,7 +4,6 @@ import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/features/book_details/controllers/book_details_controller.dart';
 import 'package:book_store/features/book_details/presentation/arguments/book_details_args.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 
@@ -17,6 +16,8 @@ class _TestBookDetailsController extends BookDetailsController {
   _TestBookDetailsController(this._args);
 
   @override
+  // This test controller deliberately bypasses GetX initialization.
+  // ignore: must_call_super
   Future<void> onInit() async {
     final args = _args;
     initialBook = args.book;
@@ -42,10 +43,10 @@ void main() {
     );
     progressService = MockReadingProgressService();
 
-    when(() => progressService.progressUpdates)
-        .thenAnswer((_) => Stream<ReadingProgressUpdate>.empty());
-    when(() => repository.favoriteVersion)
-        .thenAnswer((_) => 0.obs);
+    when(
+      () => progressService.progressUpdates,
+    ).thenAnswer((_) => Stream<ReadingProgressUpdate>.empty());
+    when(() => repository.favoriteVersion).thenAnswer((_) => 0.obs);
 
     Get.put<BookRepository>(repository, permanent: true);
     Get.put<SyncManager>(syncManager, permanent: true);
@@ -61,23 +62,47 @@ void main() {
         version: 1,
       );
       const chapters = [
-        LocalChapter(id: 'c1', bookId: 'b1', title: 'Ch1', sortOrder: 0, version: 1),
-        LocalChapter(id: 'c2', bookId: 'b1', title: 'Ch2', sortOrder: 1, version: 1),
+        LocalChapter(
+          id: 'c1',
+          bookId: 'b1',
+          title: 'Ch1',
+          sortOrder: 0,
+          version: 1,
+        ),
+        LocalChapter(
+          id: 'c2',
+          bookId: 'b1',
+          title: 'Ch2',
+          sortOrder: 1,
+          version: 1,
+        ),
       ];
 
       when(() => repository.getBook('b1')).thenAnswer((_) async => book);
-      when(() => repository.getChapters('b1')).thenAnswer((_) async => chapters);
-      when(() => repository.getBookProgressPercent('b1'))
-          .thenAnswer((_) async => 0.5);
-      when(() => repository.getChaptersProgressPercent('b1'))
-          .thenAnswer((_) async => {'c1': 0.2, 'c2': 0.8});
-      when(() => repository.isBookFavorite('b1')).thenAnswer((_) async => false);
-      when(() => repository.isChapterFavorite(any()))
-          .thenAnswer((_) async => false);
+      when(
+        () => repository.getChapters('b1'),
+      ).thenAnswer((_) async => chapters);
+      when(
+        () => repository.getLastDownloadedChapterId('b1'),
+      ).thenAnswer((_) async => null);
+      when(
+        () => repository.getBookProgressPercent('b1'),
+      ).thenAnswer((_) async => 0.5);
+      when(
+        () => repository.getChaptersProgressPercent('b1'),
+      ).thenAnswer((_) async => {'c1': 0.2, 'c2': 0.8});
+      when(
+        () => repository.isBookFavorite('b1'),
+      ).thenAnswer((_) async => false);
+      when(
+        () => repository.isChapterFavorite(any()),
+      ).thenAnswer((_) async => false);
 
       syncManager.isOnlineResult = false;
 
-      final controller = _TestBookDetailsController(BookDetailsArgs(book: book));
+      final controller = _TestBookDetailsController(
+        BookDetailsArgs(book: book),
+      );
       Get.put(controller);
       await controller.loadData();
 
@@ -98,17 +123,27 @@ void main() {
 
       when(() => repository.getBook('b1')).thenAnswer((_) async => book);
       when(() => repository.getChapters('b1')).thenAnswer((_) async => []);
-      when(() => repository.getBookProgressPercent('b1'))
-          .thenAnswer((_) async => 0.0);
-      when(() => repository.getChaptersProgressPercent('b1'))
-          .thenAnswer((_) async => {});
-      when(() => repository.isBookFavorite('b1')).thenAnswer((_) async => false);
-      when(() => repository.setBookFavorite('b1', true))
-          .thenAnswer((_) async {});
+      when(
+        () => repository.getLastDownloadedChapterId('b1'),
+      ).thenAnswer((_) async => null);
+      when(
+        () => repository.getBookProgressPercent('b1'),
+      ).thenAnswer((_) async => 0.0);
+      when(
+        () => repository.getChaptersProgressPercent('b1'),
+      ).thenAnswer((_) async => {});
+      when(
+        () => repository.isBookFavorite('b1'),
+      ).thenAnswer((_) async => false);
+      when(
+        () => repository.setBookFavorite('b1', true),
+      ).thenAnswer((_) async {});
 
       syncManager.isOnlineResult = false;
 
-      final controller = _TestBookDetailsController(BookDetailsArgs(book: book));
+      final controller = _TestBookDetailsController(
+        BookDetailsArgs(book: book),
+      );
       Get.put(controller);
       await controller.loadData();
 
@@ -134,19 +169,30 @@ void main() {
       );
 
       when(() => repository.getBook('b1')).thenAnswer((_) async => book);
-      when(() => repository.getChapters('b1'))
-          .thenAnswer((_) async => [chapter]);
-      when(() => repository.getBookProgressPercent('b1'))
-          .thenAnswer((_) async => 0.0);
-      when(() => repository.getChaptersProgressPercent('b1'))
-          .thenAnswer((_) async => {});
-      when(() => repository.isBookFavorite('b1')).thenAnswer((_) async => false);
-      when(() => repository.isChapterFavorite('c1'))
-          .thenAnswer((_) async => false);
+      when(
+        () => repository.getChapters('b1'),
+      ).thenAnswer((_) async => [chapter]);
+      when(
+        () => repository.getLastDownloadedChapterId('b1'),
+      ).thenAnswer((_) async => null);
+      when(
+        () => repository.getBookProgressPercent('b1'),
+      ).thenAnswer((_) async => 0.0);
+      when(
+        () => repository.getChaptersProgressPercent('b1'),
+      ).thenAnswer((_) async => {});
+      when(
+        () => repository.isBookFavorite('b1'),
+      ).thenAnswer((_) async => false);
+      when(
+        () => repository.isChapterFavorite('c1'),
+      ).thenAnswer((_) async => false);
 
       syncManager.isOnlineResult = false;
 
-      final controller = _TestBookDetailsController(BookDetailsArgs(book: book));
+      final controller = _TestBookDetailsController(
+        BookDetailsArgs(book: book),
+      );
       Get.put(controller);
       await controller.loadData();
 

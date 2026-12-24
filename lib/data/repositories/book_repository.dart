@@ -15,7 +15,37 @@ class BookRepository extends GetxService {
 
   Future<List<LocalBook>> getBooks() => _dao.getBooks();
 
+  Future<List<LocalBook>> getBooksPage({
+    String? after,
+    String? query,
+    LocalBookType? type,
+    String? category,
+    bool downloadedOnly = false,
+    int limit = 40,
+  }) => _dao.getBooksPage(
+    after: after,
+    query: query,
+    type: type,
+    category: category,
+    downloadedOnly: downloadedOnly,
+    limit: limit,
+  );
+
+  Future<List<String?>> getCatalogCategories() => _dao.getCatalogCategories();
+
+  Future<Map<String, ({bool downloaded, double progress, bool favorite})>>
+  getCatalogStats({Set<String>? ids}) => _dao.getCatalogStats(ids: ids);
+
   Future<LocalBook?> getBook(String id) => _dao.getBook(id);
+
+  Future<List<LocalBook>> getBooksByIds(Set<String> ids) =>
+      _dao.getBooksByIds(ids);
+
+  Future<Map<String, ({int total, int downloaded})>> getChapterCounts() =>
+      _dao.getChapterCounts();
+
+  Future<List<LocalChapter>> getChaptersByIds(Set<String> ids) =>
+      _dao.getChaptersByIds(ids);
 
   Future<List<LocalChapter>> getChapters(String bookId) =>
       _dao.getChapters(bookId);
@@ -28,7 +58,61 @@ class BookRepository extends GetxService {
   Future<Map<String, Object?>?> getLastReadingProgress() =>
       _dao.getLastReadingProgress();
 
+  Future<String?> getLastDownloadedChapterId(String bookId) =>
+      _dao.getLastDownloadedChapterId(bookId);
+
   final favoriteVersion = 0.obs;
+  final contentVersion = 0.obs;
+
+  Future<String?> getAudioSession() => _dao.getAppValue('audio_session');
+  Future<void> saveAudioSession(String value) =>
+      _dao.setAppValue('audio_session', value);
+
+  Future<int> getPdfPosition(String bookId, {int? revision}) =>
+      _dao.getPdfPosition(bookId, revision: revision);
+  Future<({int page, int? totalPages})?> getPdfReadingInfo(
+    String bookId, {
+    int? revision,
+  }) => _dao.getPdfReadingInfo(bookId, revision: revision);
+  Future<void> savePdfPosition(
+    String bookId,
+    int page, {
+    int? pageCount,
+    int? revision,
+  }) => _dao.savePdfPosition(
+    bookId,
+    page,
+    pageCount: pageCount,
+    revision: revision,
+  );
+  Future<List<Map<String, Object?>>> getReadingHistory({
+    int limit = 6,
+    int offset = 0,
+  }) => _dao.getReadingHistory(limit: limit, offset: offset);
+  Future<void> removeReadingHistory(String bookId) =>
+      _dao.removeReadingHistory(bookId);
+  Future<List<LocalPdfAudioPart>> getPdfAudioParts(String bookId) =>
+      _dao.getPdfAudioParts(bookId);
+  Future<void> savePdfDownload(
+    String bookId,
+    String path,
+    int version,
+    List<LocalPdfAudioPart> parts,
+  ) => _dao.savePdfDownload(bookId, path, version, parts);
+
+  Future<int?> getAudioPosition(String partId, int recordingVersion) =>
+      _dao.getAudioPosition(partId, recordingVersion);
+  Future<Map<String, int>> getAudioPositions(List<String> partIds) =>
+      _dao.getAudioPositions(partIds);
+  Future<({String partId, int recordingVersion, int positionMs})?>
+  getLatestAudioPosition(List<({String partId, int recordingVersion})> parts) =>
+      _dao.getLatestAudioPosition(parts);
+
+  Future<void> saveAudioPosition(
+    String partId,
+    int recordingVersion,
+    int positionMs,
+  ) => _dao.saveAudioPosition(partId, recordingVersion, positionMs);
 
   Future<void> saveProgress({
     required String bookId,
@@ -72,17 +156,23 @@ class BookRepository extends GetxService {
   Future<int> countChapters() => _dao.countChapters();
 
   Future<void> clearContent() async {
-    await _dao.clearBookContent();
     await Get.find<DownloadManager>().clearDownloads();
+    await _dao.clearBookContent();
+    contentVersion.value++;
   }
 
   Future<void> deleteBook(String bookId) async {
-    await _dao.deleteBook(bookId);
     await Get.find<DownloadManager>().deleteBookAssets(bookId);
+    await _dao.clearBookContent(bookId: bookId);
+    contentVersion.value++;
   }
 
-  Future<List<Map<String, Object?>>> getDownloadQueue({String? status}) =>
-      _dao.getQueue(status: status);
+  Future<List<Map<String, Object?>>> getDownloadQueue({
+    String? status,
+    String? bookId,
+  }) => _dao.getQueue(status: status, bookId: bookId);
+
+  Future<void> deleteBookQueue(String bookId) => _dao.deleteBookQueue(bookId);
 
   Future<void> recordDownloadedAsset({
     required String chapterId,

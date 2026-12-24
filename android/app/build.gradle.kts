@@ -9,6 +9,9 @@ plugins {
 }
 
 val keystoreProperties = Properties()
+// Opt in to a separate package for local performance measurements.
+val qualityProfile = System.getenv("BOOK_QUALITY_PROFILE") == "true" &&
+    gradle.startParameter.taskNames.any { it.contains("profile", ignoreCase = true) }
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
@@ -40,7 +43,11 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.alarmtech.sadatkemal"
+        applicationId = if (qualityProfile) {
+            "com.alarmtech.sadatkemal.quality20261224"
+        } else {
+            "com.alarmtech.sadatkemal"
+        }
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

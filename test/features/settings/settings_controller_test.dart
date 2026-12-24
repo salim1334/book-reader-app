@@ -1,4 +1,5 @@
 import 'package:book_store/core/services/notification_service.dart';
+import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/settings/controllers/settings_controller.dart';
@@ -60,13 +61,13 @@ void main() {
       Get.put(controller);
 
       controller.updateFontSize(0.8);
-      verify(() => repository.setFontSize('Small')).called(1);
+      verify(() => repository.setFontSize(AppTexts.settingsFontSizeSmall)).called(1);
 
       controller.updateFontSize(1.2);
-      verify(() => repository.setFontSize('Medium')).called(1);
+      verify(() => repository.setFontSize(AppTexts.settingsFontSizeMedium)).called(1);
 
       controller.updateFontSize(1.5);
-      verify(() => repository.setFontSize('Large')).called(1);
+      verify(() => repository.setFontSize(AppTexts.settingsFontSizeLarge)).called(1);
     });
 
     test('toggle switches delegate to repository', () async {

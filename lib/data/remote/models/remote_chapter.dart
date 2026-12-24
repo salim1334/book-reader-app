@@ -5,6 +5,7 @@ class RemoteChapter {
     required this.title,
     required this.orderIndex,
     required this.version,
+    this.bookType,
     this.pages,
     this.texts,
     this.audios,
@@ -15,6 +16,7 @@ class RemoteChapter {
   final String title;
   final int orderIndex;
   final int version;
+  final String? bookType;
   final List<RemotePage>? pages;
   final List<RemoteTextPage>? texts;
   final List<RemoteAudio>? audios;
@@ -26,6 +28,7 @@ class RemoteChapter {
       title: json['title']?.toString() ?? '',
       orderIndex: (json['orderIndex'] as num?)?.toInt() ?? 0,
       version: (json['version'] as num?)?.toInt() ?? 0,
+      bookType: json['bookType']?.toString(),
       pages: (json['pages'] as List<dynamic>?)
           ?.map((e) => RemotePage.fromJson(e as Map<String, dynamic>))
           .toList(),

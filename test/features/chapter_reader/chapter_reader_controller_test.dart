@@ -18,6 +18,8 @@ class _TestChapterReaderController extends ChapterReaderController {
   _TestChapterReaderController(this._args);
 
   @override
+  // This test controller deliberately bypasses GetX initialization.
+  // ignore: must_call_super
   Future<void> onInit() async {
     final args = _args;
     book = args.book;
@@ -29,11 +31,6 @@ class _TestChapterReaderController extends ChapterReaderController {
     chapterKey.value = UniqueKey();
     lastPageIndex.value = initialPageIndex;
     lastPositionMs.value = initialPositionMs;
-
-    final audio = Get.find<AudioPlayerService>();
-    audio.onQueueCompleted = () => _onAudioFinished();
-    audio.onSkipToNext = _skipToNextChapter;
-    audio.onSkipToPrevious = _skipToPreviousChapter;
   }
 }
 
@@ -52,8 +49,10 @@ void main() {
     progressService = MockReadingProgressService();
 
     final settingsDao = MockSettingsDao();
-    when(() => settingsDao.getString('theme_mode'))
-        .thenAnswer((_) async => null);
+    when(() => settingsDao.getString(any())).thenAnswer((_) async => null);
+    when(
+      () => settingsDao.getString('theme_mode'),
+    ).thenAnswer((_) async => null);
     for (final key in [
       'font_size',
       'font_size_slider',
@@ -68,7 +67,8 @@ void main() {
       when(() => settingsDao.getString(key)).thenAnswer((_) async => null);
     }
     when(
-      () => settingsDao.getBool(any(), defaultValue: any(named: 'defaultValue')),
+      () =>
+          settingsDao.getBool(any(), defaultValue: any(named: 'defaultValue')),
     ).thenAnswer((_) async => false);
     when(() => settingsDao.getDouble(any())).thenAnswer((_) async => null);
     settings = SettingsRepository(dao: settingsDao);
@@ -76,13 +76,15 @@ void main() {
     settings.autoPlayNext.value = false;
     settings.autoScroll.value = false;
 
-    when(() => progressService.saveProgress(
-          bookId: any(named: 'bookId'),
-          chapterId: any(named: 'chapterId'),
-          lastPositionMs: any(named: 'lastPositionMs'),
-          lastPageIndex: any(named: 'lastPageIndex'),
-          chapterProgressPercent: any(named: 'chapterProgressPercent'),
-        )).thenAnswer((_) async {});
+    when(
+      () => progressService.saveProgress(
+        bookId: any(named: 'bookId'),
+        chapterId: any(named: 'chapterId'),
+        lastPositionMs: any(named: 'lastPositionMs'),
+        lastPageIndex: any(named: 'lastPageIndex'),
+        chapterProgressPercent: any(named: 'chapterProgressPercent'),
+      ),
+    ).thenAnswer((_) async {});
 
     Get.put<BookRepository>(repository, permanent: true);
     Get.put<AudioPlayerService>(audio, permanent: true);
@@ -131,11 +133,13 @@ void main() {
         version: 1,
       );
 
-      when(() => repository.isPageFavorite(
-            bookId: 'b1',
-            chapterId: 'c1',
-            pageIndex: 3,
-          )).thenAnswer((_) async => true);
+      when(
+        () => repository.isPageFavorite(
+          bookId: 'b1',
+          chapterId: 'c1',
+          pageIndex: 3,
+        ),
+      ).thenAnswer((_) async => true);
 
       final controller = _TestChapterReaderController(
         ChapterReaderArgs(book: book, chapter: chapter),
@@ -146,13 +150,15 @@ void main() {
 
       expect(controller.lastPageIndex.value, 3);
       expect(controller.isPageFavorite.value, true);
-      verify(() => progressService.saveProgress(
-            bookId: 'b1',
-            chapterId: 'c1',
-            lastPositionMs: 0,
-            lastPageIndex: 3,
-            chapterProgressPercent: 0.0,
-          )).called(1);
+      verify(
+        () => progressService.saveProgress(
+          bookId: 'b1',
+          chapterId: 'c1',
+          lastPositionMs: 0,
+          lastPageIndex: 3,
+          chapterProgressPercent: 0.0,
+        ),
+      ).called(1);
     });
 
     test('togglePageFavorite flips state and persists', () async {
@@ -170,17 +176,21 @@ void main() {
         version: 1,
       );
 
-      when(() => repository.isPageFavorite(
-            bookId: 'b1',
-            chapterId: 'c1',
-            pageIndex: 0,
-          )).thenAnswer((_) async => false);
-      when(() => repository.setPageFavorite(
-            bookId: 'b1',
-            chapterId: 'c1',
-            pageIndex: 0,
-            favorite: true,
-          )).thenAnswer((_) async {});
+      when(
+        () => repository.isPageFavorite(
+          bookId: 'b1',
+          chapterId: 'c1',
+          pageIndex: 0,
+        ),
+      ).thenAnswer((_) async => false);
+      when(
+        () => repository.setPageFavorite(
+          bookId: 'b1',
+          chapterId: 'c1',
+          pageIndex: 0,
+          favorite: true,
+        ),
+      ).thenAnswer((_) async {});
 
       final controller = _TestChapterReaderController(
         ChapterReaderArgs(book: book, chapter: chapter),
@@ -190,12 +200,14 @@ void main() {
       await controller.togglePageFavorite();
 
       expect(controller.isPageFavorite.value, true);
-      verify(() => repository.setPageFavorite(
-            bookId: 'b1',
-            chapterId: 'c1',
-            pageIndex: 0,
-            favorite: true,
-          )).called(1);
+      verify(
+        () => repository.setPageFavorite(
+          bookId: 'b1',
+          chapterId: 'c1',
+          pageIndex: 0,
+          favorite: true,
+        ),
+      ).called(1);
     });
   });
 }

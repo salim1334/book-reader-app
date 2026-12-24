@@ -21,7 +21,18 @@ class CoverImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = coverImageProvider(coverUrl);
+    final source = coverImageProvider(coverUrl);
+    // Decode list thumbnails near their display size instead of retaining
+    // full-resolution covers in the image cache.
+    final decodeWidth = width != null && width!.isFinite && width! > 0
+        ? (width! * MediaQuery.devicePixelRatioOf(context)).round().clamp(
+            1,
+            2048,
+          )
+        : null;
+    final provider = source == null
+        ? null
+        : ResizeImage.resizeIfNeeded(decodeWidth, null, source);
     final decoration = BoxDecoration(
       borderRadius: BorderRadius.circular(borderRadius),
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
@@ -44,10 +55,7 @@ class CoverImage extends StatelessWidget {
     if (aspectRatio != null) {
       image = SizedBox(
         width: width,
-        child: AspectRatio(
-          aspectRatio: aspectRatio!,
-          child: image,
-        ),
+        child: AspectRatio(aspectRatio: aspectRatio!, child: image),
       );
     }
 

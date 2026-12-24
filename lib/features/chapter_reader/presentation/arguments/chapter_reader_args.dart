@@ -5,11 +5,13 @@ class ChapterReaderArgs {
   final LocalChapter chapter;
   final int initialPageIndex;
   final int initialPositionMs;
+  final double? initialProgress;
 
   const ChapterReaderArgs({
     required this.book,
     required this.chapter,
     this.initialPageIndex = 0,
     this.initialPositionMs = 0,
+    this.initialProgress,
   });
 }
