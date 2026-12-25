@@ -1,5 +1,5 @@
-import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/constants/app_texts.dart';
+import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/features/main_navigation/controllers/main_navigation_controller.dart';
 import 'package:book_store/features/main_navigation/models/main_navigation.dart';
@@ -13,11 +13,13 @@ class DownloadQueueEntry {
     required this.status,
     required this.transferKey,
     this.chapterId,
+    this.retryCount = 0,
   });
   final String bookId;
   final String status;
   final String transferKey;
   final String? chapterId;
+  final int retryCount;
 }
 
 class DownloadAssetIcon extends StatelessWidget {
@@ -30,6 +32,7 @@ class DownloadAssetIcon extends StatelessWidget {
       'pdf' => (Icons.picture_as_pdf, Colors.red),
       'audio' => (Icons.audiotrack, Colors.blue),
       'image' || 'images' => (Icons.image, Colors.green),
+      'text' || 'chapter' => (Icons.article, Colors.green),
       _ => (Icons.article_outlined, Theme.of(context).colorScheme.primary),
     };
     return CircleAvatar(
@@ -76,10 +79,10 @@ class DownloadsEmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.cloud_download_outlined,
             size: 64,
-            color: Colors.grey,
+            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
           ),
           const SizedBox(height: 16),
           Text(

@@ -13,10 +13,12 @@ class ChapterRemoteSource {
   Future<RemoteChapter> fetchPages(
     String chapterId, {
     CancelToken? cancelToken,
+    void Function(int received, int total)? onProgress,
   }) async {
     final response = await _client.dio.get(
       'catalog/chapters/$chapterId/pages',
       cancelToken: cancelToken,
+      onReceiveProgress: onProgress,
     );
     return RemoteChapter.fromJson(response.data as Map<String, dynamic>);
   }

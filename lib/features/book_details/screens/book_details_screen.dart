@@ -325,6 +325,9 @@ class BookDetailsScreen extends GetView<BookDetailsController> {
                                 : (isCurrentlyDownloading || isInQueue
                                       ? 0.01
                                       : 0.0),
+                            downloadTransfer: syncManager.transferForChapter(
+                              chapter.id,
+                            ),
                             isOutdated: isOutdated,
                             isDownloading: isDownloading,
                             isPaused: isPaused,

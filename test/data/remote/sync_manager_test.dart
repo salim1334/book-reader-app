@@ -87,6 +87,7 @@ void main() {
         any(),
         contentText: any(named: 'contentText'),
         contentSegmentsJson: any(named: 'contentSegmentsJson'),
+        textBlocksJson: any(named: 'textBlocksJson'),
       ),
     ).thenAnswer((_) async {});
     when(
@@ -247,6 +248,7 @@ void main() {
           'c1',
           contentText: any(named: 'contentText'),
           contentSegmentsJson: any(named: 'contentSegmentsJson'),
+          textBlocksJson: any(named: 'textBlocksJson'),
         ),
       ).called(1);
       verify(() => dao.markChapterDownloaded('c1', true)).called(1);
@@ -419,13 +421,13 @@ void main() {
     });
 
     test(
-      'marks queue FAILED when offline and increments retry count',
+      'keeps offline queue items pending for automatic retry',
       () async {
         syncManager.isOnlineResult = false;
 
         await expectLater(
           syncManager.downloadChapter('c1'),
-          throwsA(isA<Exception>()),
+          throwsA(isA<DownloadRetryScheduledException>()),
         );
 
         verify(
@@ -433,20 +435,48 @@ void main() {
             chapterId: 'c1',
             bookId: 'b1',
             status: 'PENDING',
-            progress: 0.0,
-            retryCount: 0,
+            progress: any(named: 'progress'),
+            retryCount: any(named: 'retryCount'),
           ),
         ).called(1);
         verify(() => dao.incrementRetryCount('c1')).called(1);
         verify(
           () => dao.updateQueueStatus(
             chapterId: 'c1',
-            status: 'FAILED',
+            status: 'PENDING_RETRY',
             progress: 0.0,
           ),
         ).called(1);
+        expect(syncManager.pendingRetryChapterIds, contains('c1'));
+        await syncManager.cancelDownload('c1');
       },
     );
+
+    test('marks the chapter failed after three automatic retries', () async {
+      syncManager.isOnlineResult = false;
+      when(() => dao.getQueueItem('c1')).thenAnswer(
+        (_) async => {
+          'chapter_id': 'c1',
+          'book_id': 'b1',
+          'status': 'DOWNLOADING',
+          'retry_count': 3,
+        },
+      );
+
+      await expectLater(
+        syncManager.downloadChapter('c1'),
+        throwsA(isA<Exception>()),
+      );
+
+      verify(
+        () => dao.updateQueueStatus(
+          chapterId: 'c1',
+          status: 'FAILED',
+          progress: 0.0,
+        ),
+      ).called(1);
+      expect(syncManager.failedChapterIds, contains('c1'));
+    });
 
     test(
       'joins an in-progress chapter download instead of starting a second one',

@@ -1,7 +1,10 @@
-import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/common/widgets/chapter_download_controls.dart';
+import 'package:book_store/common/widgets/download_size_progress.dart';
+import 'package:book_store/common/widgets/download_size_preview.dart';
+import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/core/utils/extensions/theme_extension.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
+import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:flutter/material.dart';
 
 class ChapterListTile extends StatelessWidget {
@@ -9,6 +12,7 @@ class ChapterListTile extends StatelessWidget {
   final LocalChapter chapter;
   final double progress;
   final double downloadProgress;
+  final DownloadTransfer? downloadTransfer;
   final bool isOutdated;
   final bool isDownloading;
   final bool isPaused;
@@ -25,6 +29,7 @@ class ChapterListTile extends StatelessWidget {
     required this.chapter,
     required this.progress,
     this.downloadProgress = 0.0,
+    this.downloadTransfer,
     required this.isOutdated,
     required this.isDownloading,
     this.isPaused = false,
@@ -41,7 +46,8 @@ class ChapterListTile extends StatelessWidget {
     final theme = Theme.of(context);
 
     // Amharic subtitle fallbacks
-    final subtitleText = chapter.description ??
+    final subtitleText =
+        chapter.description ??
         (chapter.isDownloaded
             ? AppTexts.chapterListTileDownloaded
             : AppTexts.chapterListTileDownloadPrompt);
@@ -87,15 +93,28 @@ class ChapterListTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if ((!chapter.isDownloaded || isOutdated) &&
+                          !isDownloading &&
+                          !isPaused)
+                        DownloadSizePreview(
+                          bookId: chapter.bookId,
+                          chapterId: chapter.id,
+                        ),
                       if (isDownloading || isPaused) ...[
                         const SizedBox(height: 8),
                         if (!isPaused)
                           LinearProgressIndicator(
-                            value: downloadProgress > 0 ? downloadProgress : null,
+                            value: downloadProgress > 0
+                                ? downloadProgress
+                                : null,
                             minHeight: 6,
                             borderRadius: BorderRadius.circular(3),
                           ),
-                        if (onPause != null && onResume != null && onCancel != null)
+                        if (!isPaused)
+                          DownloadSizeProgress(transfer: downloadTransfer),
+                        if (onPause != null &&
+                            onResume != null &&
+                            onCancel != null)
                           ChapterDownloadControls(
                             paused: isPaused,
                             onPause: onPause!,
@@ -157,14 +176,12 @@ class ChapterListTile extends StatelessWidget {
                       IconButton(
                         icon: Icon(
                           chapter.isDownloaded
-                              ? (isOutdated
-                                  ? Icons.update
-                                  : null)
+                              ? (isOutdated ? Icons.update : null)
                               : Icons.cloud_download_outlined,
                           color: chapter.isDownloaded
                               ? (isOutdated
-                                  ? theme.colorScheme.secondary
-                                  : theme.colorScheme.primary)
+                                    ? theme.colorScheme.secondary
+                                    : theme.colorScheme.primary)
                               : theme.colorScheme.onSurfaceVariant,
                           size: 24,
                         ),

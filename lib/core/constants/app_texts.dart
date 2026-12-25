@@ -180,6 +180,23 @@ abstract final class AppTexts {
   static const String downloadsStatusFailed = 'አልተሳካም';
   static const String downloadsStatusDownloading = 'በማውረድ ላይ';
   static const String downloadsStatusPending = 'በተራ ላይ';
+  static const String downloadBookPublicationChangePending =
+      'ይህ መጽሐፍ የህትመት ለውጡ እየተገመገመ ስለሆነ ለጊዜው ማውረድ አይቻልም። ከታተመ በኋላ እንደገና ይሞክሩ።';
+  static const String downloadBookUnavailable =
+      'ይህ መጽሐፍ በአሁኑ ጊዜ ለማውረድ አይገኝም። እባክዎ ቆይተው እንደገና ይሞክሩ።';
+  static const String downloadCheckingFileSize =
+      'የፋይሉ መጠን በመፈተሽ ላይ...';
+  static const String downloadCurrentFile = 'አሁን የሚወርደው ፋይል';
+  static const String downloadFileSizeUnavailable =
+      'ጠቅላላ መጠኑ አልታወቀም';
+  static String downloadSizeProgress({
+    required String downloaded,
+    required String remaining,
+    required String total,
+  }) => '$downloaded ወርዷል • $remaining ቀሪ • $total ጠቅላላ';
+  static String downloadSizeOnly({required String downloaded}) =>
+      '$downloaded ወርዷል • $downloadFileSizeUnavailable';
+
   // General helpers
   static String percentage(double value) =>
       '${(value * 100).toStringAsFixed(0)}%';
@@ -321,7 +338,7 @@ abstract final class AppTexts {
 
   // Exceptions
   static const String storageFullMessage =
-      'በቂ የማከማቻ ቦታ የለም። ቦታ በማስለቀቅ እንደገና ይሞክሩ።';
+      'Storage is full. Please free up space to continue.';
 
   // Local notifications
   static const String notificationChannelTest = 'የሙከራ ማሳወቂያዎች';

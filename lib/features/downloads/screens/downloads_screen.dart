@@ -66,7 +66,14 @@ class DownloadsScreen extends GetView<DownloadsController> {
                   DownloadQueueEntry(
                     bookId: item['book_id'] as String? ?? '',
                     chapterId: item['chapter_id'] as String? ?? '',
-                    status: item['status'] as String? ?? '',
+                    status: sync.failedChapterIds.contains(item['chapter_id'])
+                        ? 'FAILED'
+                        : sync.pendingRetryChapterIds.contains(
+                            item['chapter_id'],
+                          )
+                        ? 'PENDING_RETRY'
+                        : item['status'] as String? ?? '',
+                    retryCount: (item['retry_count'] as num?)?.toInt() ?? 0,
                     transferKey: 'chapter:${item['chapter_id']}',
                   ),
                 // PDF books download at book level and have no chapter queue row.

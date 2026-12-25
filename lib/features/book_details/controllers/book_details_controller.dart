@@ -8,6 +8,7 @@ import 'package:book_store/core/services/reading_progress_service.dart';
 import 'package:book_store/core/models/audio_queue.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/core/utils/asset_url.dart';
+import 'package:book_store/core/utils/download_error_message.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/remote/models/remote_book.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
@@ -232,10 +233,17 @@ class BookDetailsController extends GetxController {
       await _syncManager.updateBook(book.value!.id);
       await loadData();
       SnackbarHelper.show(AppTexts.bookDetailsUpdateSuccess);
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
+    } on StorageFullException {
+      // DownloadManager already presented the storage warning.
+    } on DownloadRetryScheduledException {
+      // The interrupted chapter remains queued for automatic retry.
     } catch (e) {
-      SnackbarHelper.show(AppTexts.bookDetailsUpdateError);
+      SnackbarHelper.show(
+        DownloadErrorMessage.forError(
+          e,
+          fallback: AppTexts.bookDetailsUpdateError,
+        ),
+      );
     } finally {
       isLoading.value = false;
     }
@@ -248,10 +256,17 @@ class BookDetailsController extends GetxController {
       await _syncManager.downloadChapter(chapter.id);
       if (_syncManager.interruptedChapterIds.remove(chapter.id)) return;
       SnackbarHelper.show(AppTexts.bookDetailsChapterDownloaded(chapter.title));
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
+    } on StorageFullException {
+      // DownloadManager already presented the storage warning.
+    } on DownloadRetryScheduledException {
+      // The interrupted chapter remains queued for automatic retry.
     } catch (e) {
-      SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+      SnackbarHelper.show(
+        DownloadErrorMessage.forError(
+          e,
+          fallback: AppTexts.bookDetailsDownloadError,
+        ),
+      );
     } finally {
       downloadingChapterIds.remove(chapter.id);
       await loadData();
@@ -271,11 +286,18 @@ class BookDetailsController extends GetxController {
         await _syncManager.downloadBook(current.id);
       }
       await loadData(silent: true);
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
+    } on StorageFullException {
+      // DownloadManager already presented the storage warning.
+    } on DownloadRetryScheduledException {
+      // The interrupted chapter remains queued for automatic retry.
     } on DioException catch (e) {
       if (!CancelToken.isCancel(e)) {
-        SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+        SnackbarHelper.show(
+          DownloadErrorMessage.forError(
+            e,
+            fallback: AppTexts.bookDetailsDownloadError,
+          ),
+        );
       }
     } catch (_) {
       SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
@@ -290,11 +312,18 @@ class BookDetailsController extends GetxController {
     try {
       await _syncManager.resumeBook(current.id);
       await loadData(silent: true);
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
+    } on StorageFullException {
+      // DownloadManager already presented the storage warning.
+    } on DownloadRetryScheduledException {
+      // The interrupted chapter remains queued for automatic retry.
     } on DioException catch (e) {
       if (!CancelToken.isCancel(e)) {
-        SnackbarHelper.show(AppTexts.bookDetailsDownloadError);
+        SnackbarHelper.show(
+          DownloadErrorMessage.forError(
+            e,
+            fallback: AppTexts.bookDetailsDownloadError,
+          ),
+        );
       }
     } catch (_) {
       SnackbarHelper.show(AppTexts.bookDetailsDownloadError);

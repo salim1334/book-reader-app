@@ -1,6 +1,7 @@
 import 'package:book_store/common/widgets/cover_image.dart';
 import 'package:book_store/common/widgets/book_card_metadata.dart';
 import 'package:book_store/common/widgets/book_download_controls.dart';
+import 'package:book_store/common/widgets/download_size_preview.dart';
 import 'package:book_store/core/widgets/design/status_pill.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
@@ -97,11 +98,15 @@ class BookCard extends StatelessWidget {
                               book.chapterCount,
                             ),
                           ),
-                          Obx(() => StatusPill(
-                            label: BookCardMetadata.category(context, book),
-                          )),
+                          Obx(
+                            () => StatusPill(
+                              label: BookCardMetadata.category(context, book),
+                            ),
+                          ),
                         ],
                       ),
+                      if (!isDownloaded && !isDownloading && !isPaused)
+                        DownloadSizePreview(bookId: book.id),
                       if (isDownloaded && progressPercent > 0) ...[
                         const SizedBox(height: 10),
                         ClipRRect(

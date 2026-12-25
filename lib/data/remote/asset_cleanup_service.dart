@@ -23,9 +23,33 @@ class AssetCleanupService {
       Directory(p.join((await _documentsDirectory()).path, 'downloads'));
 
   Future<void> _removeDirectory(Directory directory) async {
-    if (await FileSystemEntity.type(directory.path, followLinks: false) ==
-        FileSystemEntityType.directory) {
-      await directory.delete(recursive: true);
+    try {
+      if (await FileSystemEntity.type(directory.path, followLinks: false) ==
+          FileSystemEntityType.directory) {
+        await directory.delete(recursive: true);
+      }
+    } on FileSystemException {
+      // A concurrent cleanup can remove the directory after it was checked.
+      if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        rethrow;
+      }
+    }
+  }
+
+  Future<List<Directory>> _listDirectories(Directory directory) async {
+    try {
+      if (!await directory.exists()) return const [];
+      final entries = await directory.list(followLinks: false).toList();
+      return entries.whereType<Directory>().toList();
+    } on FileSystemException {
+      // Treat only a vanished directory as an empty listing. Surface permission
+      // and I/O errors so cleanup failures remain visible to the caller.
+      if (await FileSystemEntity.type(directory.path, followLinks: false) ==
+          FileSystemEntityType.notFound) {
+        return const [];
+      }
+      rethrow;
     }
   }
 
@@ -36,14 +60,18 @@ class AssetCleanupService {
     }
   }
 
+  Future<void> deletePartial(String path) async {
+    for (final suffix in ['.part', '.part.meta']) {
+      final file = File('$path$suffix');
+      if (await file.exists()) await file.delete();
+    }
+  }
+
   Future<void> deleteBook(String bookId) async {
     segment(bookId);
     final root = await _root();
-    if (!await root.exists()) return;
-    await for (final type in root.list(followLinks: false)) {
-      if (type is Directory) {
-        await _removeDirectory(Directory(p.join(type.path, bookId)));
-      }
+    for (final type in await _listDirectories(root)) {
+      await _removeDirectory(Directory(p.join(type.path, bookId)));
     }
   }
 
@@ -71,13 +99,9 @@ class AssetCleanupService {
   Future<void> deleteChapter(String chapterId) async {
     segment(chapterId);
     final root = await _root();
-    if (!await root.exists()) return;
-    await for (final type in root.list(followLinks: false)) {
-      if (type is! Directory) continue;
-      await for (final book in type.list(followLinks: false)) {
-        if (book is Directory) {
-          await _removeDirectory(Directory(p.join(book.path, chapterId)));
-        }
+    for (final type in await _listDirectories(root)) {
+      for (final book in await _listDirectories(type)) {
+        await _removeDirectory(Directory(p.join(book.path, chapterId)));
       }
     }
   }

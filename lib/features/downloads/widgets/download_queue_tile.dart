@@ -1,5 +1,6 @@
-import 'package:book_store/common/widgets/chapter_download_controls.dart';
 import 'package:book_store/common/widgets/book_download_controls.dart';
+import 'package:book_store/common/widgets/chapter_download_controls.dart';
+import 'package:book_store/common/widgets/download_size_progress.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/utils/byte_formatter.dart';
@@ -31,6 +32,8 @@ class DownloadQueueTile extends StatelessWidget {
     final downloading =
         !paused &&
         (transfer != null || active || entry.status == 'DOWNLOADING');
+    final waitingForNetwork =
+        entry.retryCount > 0 || entry.status == 'PENDING_RETRY';
     final type = transfer?.assetType ?? book?.type.name ?? '';
     final chapterTitle = entry.chapterId == null
         ? null
@@ -52,6 +55,8 @@ class DownloadQueueTile extends StatelessWidget {
               : 'Downloading...'
         : paused
         ? 'Paused'
+        : entry.status == 'PENDING_RETRY'
+        ? 'Waiting for network...'
         : controller.queueStatusLabel(entry.status);
 
     return Card(
@@ -62,13 +67,36 @@ class DownloadQueueTile extends StatelessWidget {
           children: [
             ListTile(
               leading: DownloadAssetIcon(type: type),
-              title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (waitingForNetwork)
+                    Tooltip(
+                      message: 'Waiting for network...',
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Icon(
+                          Icons.warning_amber_rounded,
+                          size: 20,
+                          color: Colors.amber.shade800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (detail != null)
                     Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
                   Text(status),
+                  if (downloading) DownloadSizeProgress(transfer: transfer),
                 ],
               ),
               trailing: entry.chapterId == null || downloading || paused

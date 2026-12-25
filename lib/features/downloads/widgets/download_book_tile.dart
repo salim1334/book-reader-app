@@ -6,6 +6,7 @@ import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/features/downloads/controllers/downloads_controller.dart';
 import 'package:book_store/features/downloads/widgets/download_components.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 
 class DownloadBookTile extends StatelessWidget {
   const DownloadBookTile({
@@ -58,10 +59,17 @@ class DownloadBookTile extends StatelessWidget {
                       onPressed: () => controller.deleteBook(book),
                     ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: DownloadBar(value: live ?? stored),
-            ),
+            Obx(() {
+              if (sync.isBookDownloading(book.id)) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: DownloadBar(
+                  value: sync.bookDownloadProgress[book.id] ?? live ?? stored,
+                ),
+              );
+            }),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: BookDownloadControls(

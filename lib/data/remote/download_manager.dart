@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/core/utils/asset_url.dart';
@@ -130,6 +131,17 @@ class DownloadManager {
       ).download(path, url, job.token, job.progress);
     } catch (error) {
       if (_isStorageFullError(error)) {
+        if (!job.token.isCancelled) job.token.cancel('Storage is full');
+        try {
+          await _cleanup.deletePartial(path);
+        } catch (_) {
+          // Preserve the storage error for the caller if cleanup also fails.
+        }
+        try {
+          SnackbarHelper.show(AppTexts.storageFullMessage);
+        } catch (_) {
+          // A missing UI binding must not mask the storage exception.
+        }
         throw const StorageFullException(AppTexts.storageFullMessage);
       }
       rethrow;
@@ -141,6 +153,10 @@ class DownloadManager {
   }
 
   bool _isStorageFullError(Object error) {
+    if (error is FileSystemException) {
+      final code = error.osError?.errorCode;
+      if (code == 28 || code == 39 || code == 112 || code == 122) return true;
+    }
     final text = error.toString().toLowerCase();
     const patterns = [
       'no space left',
@@ -148,12 +164,22 @@ class DownloadManager {
       'storage full',
       'disk full',
       'insufficient storage',
+      'disk quota exceeded',
       'enospc',
       'error 112',
+      'error code 112',
+      'error code: 112',
+      'errno = 28',
+      'errno: 28',
     ];
     if (patterns.any(text.contains)) return true;
-    final underlying = error is DioException ? error.error : null;
-    return underlying != null && _isStorageFullError(underlying);
+    if (error is DioException && error.error != null) {
+      return _isStorageFullError(error.error!);
+    }
+    if (error is FileSystemException && error.osError != null) {
+      return _isStorageFullError(error.osError!);
+    }
+    return false;
   }
 
   Future<void> deleteAsset(String localPath) => _cleanup.deleteAsset(localPath);

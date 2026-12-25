@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
+import 'package:book_store/core/utils/download_error_message.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/local/services/bundled_content_seeder.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
@@ -21,11 +24,22 @@ class DownloadsController extends GetxController {
   final queueBookTitles = <String, String>{}.obs;
   final isLoading = true.obs;
   final errorMessage = Rxn<String>();
+  StreamSubscription<String>? _completedDownloadsSubscription;
 
   @override
   Future<void> onInit() async {
     super.onInit();
+    _completedDownloadsSubscription = _syncManager.completedDownloads.listen((_) {
+      unawaited(loadData());
+    });
     await loadData();
+  }
+
+  @override
+  void onClose() {
+    final subscription = _completedDownloadsSubscription;
+    if (subscription != null) unawaited(subscription.cancel());
+    super.onClose();
   }
 
   Future<void> loadData() async {
@@ -69,10 +83,17 @@ class DownloadsController extends GetxController {
   Future<void> retryChapter(String chapterId) async {
     try {
       await _syncManager.downloadChapter(chapterId);
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
+    } on StorageFullException {
+      // DownloadManager already presented the storage warning.
+    } on DownloadRetryScheduledException {
+      // The chapter remains queued and will resume automatically.
     } catch (e) {
-      SnackbarHelper.show(AppTexts.downloadsChapterError);
+      SnackbarHelper.show(
+        DownloadErrorMessage.forError(
+          e,
+          fallback: AppTexts.downloadsChapterError,
+        ),
+      );
     } finally {
       await loadData();
     }
@@ -114,17 +135,15 @@ class DownloadsController extends GetxController {
       queue.removeWhere((item) => item['book_id'] == book.id);
       try {
         final items = await _repository.getDownloadQueue(bookId: book.id);
-        final cancellations = <Future<void>>[];
+        final chapterIds = <String>{};
         for (final item in items) {
           final chapterId = item['chapter_id'] as String?;
           if (chapterId != null && chapterId.isNotEmpty) {
-            cancellations.add(_syncManager.cancelDownload(chapterId));
+            chapterIds.add(chapterId);
           }
         }
-        await Future.wait([
-          ...cancellations,
-          _syncManager.waitForBookDownloadCancellation(book.id),
-        ]);
+        await Future.wait(chapterIds.map(_syncManager.cancelDownload));
+        await _syncManager.waitForBookDownloadCancellation(book.id);
         await _repository.deleteBookQueue(book.id);
         await _syncManager.forgetPausedBook(book.id);
         await _repository.deleteBook(book.id);
@@ -149,6 +168,7 @@ class DownloadsController extends GetxController {
       'COMPLETED' => AppTexts.downloadsStatusCompleted,
       'FAILED' => AppTexts.downloadsStatusFailed,
       'DOWNLOADING' => AppTexts.downloadsStatusDownloading,
+      'PENDING_RETRY' => 'Waiting for network...',
       'PENDING' => AppTexts.downloadsStatusPending,
       _ => status,
     };

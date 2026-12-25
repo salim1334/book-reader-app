@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/data/remote/download_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -181,6 +182,56 @@ void main() {
     expect(await File(path).readAsString(), 'new data');
   });
 
+  test('cleans partial files when the operating system reports a full disk', () async {
+    const remotePathName = 'full-disk.bin';
+    final folder = Directory('${root.path}/downloads/audio/b/c');
+    await folder.create(recursive: true);
+    final partial = File('${folder.path}/$remotePathName.part');
+    await partial.writeAsString('partial');
+    await File('${partial.path}.meta').writeAsString(
+      jsonEncode({'url': url(remotePathName), 'length': 100}),
+    );
+
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.method == 'HEAD') {
+            handler.resolve(
+              Response<void>(
+                requestOptions: options,
+                statusCode: HttpStatus.ok,
+                headers: Headers.fromMap({'content-length': ['100']}),
+              ),
+            );
+          } else {
+            handler.reject(
+              DioException(
+                requestOptions: options,
+                error: FileSystemException(
+                  'write failed',
+                  partial.path,
+                  OSError('No space left on device', 112),
+                ),
+              ),
+            );
+          }
+        },
+      ),
+    );
+
+    await expectLater(
+      manager.downloadAsset(
+        assetType: 'audio',
+        bookId: 'b',
+        chapterId: 'c',
+        remotePath: url(remotePathName),
+      ),
+      throwsA(isA<StorageFullException>()),
+    );
+    expect(await partial.exists(), isFalse);
+    expect(await File('${partial.path}.meta').exists(), isFalse);
+  });
+
   test('limits concurrent transfers across asset types to two', () async {
     final twoStarted = Completer<void>();
     final release = Completer<void>();
@@ -242,6 +293,21 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test(
+    'chapter cleanup is safe when its directories are already gone',
+    () async {
+      await manager.deleteChapterAssets('missing');
+
+      final chapter = Directory('${root.path}/downloads/audio/b/c');
+      await chapter.create(recursive: true);
+      await File('${chapter.path}/audio.mp3').writeAsString('audio');
+
+      await manager.deleteChapterAssets('c');
+      await manager.deleteChapterAssets('c');
+      expect(await chapter.exists(), isFalse);
+    },
+  );
 
   test(
     'deleting a book cancels its active transfer and removes partials',

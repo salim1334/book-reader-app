@@ -234,7 +234,7 @@ class CopyLocalizationsAm extends CopyLocalizations {
   String get copyClosePlayer92c8c464 => 'ማጫወቻውን ዝጋ';
 
   @override
-  String get copyContinueReading7734fcc8 => 'ማንበብዎን ይቀጥሉ';
+  String get copyContinueReading7734fcc8 => 'የተጀመሩትን ይቀጥሉ';
 
   @override
   String get copyCouldNotLoadFavoritescb3b0dc0 => 'ተወዳጆችን መጫን አልተቻለም';

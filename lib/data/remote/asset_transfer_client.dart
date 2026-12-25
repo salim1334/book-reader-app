@@ -58,13 +58,21 @@ class AssetTransferClient {
     }
 
     var saved = await _readInfo(partialMeta, url);
-    var offset = await partial.exists() ? await partial.length() : 0;
+    // File length is metadata only; a synchronous stat avoids another async
+    // hop before choosing whether to issue a Range request.
+    var offset = partial.existsSync() ? partial.lengthSync() : 0;
     if (_changed(saved, remote) ||
         (remote.length != null && offset > remote.length!)) {
       await _remove(partial);
       await _remove(partialMeta);
       offset = 0;
       saved = null;
+    }
+
+    // Publish the server's size after HEAD and before requesting the body so
+    // cards can show the expected and remaining bytes at the start of a file.
+    if (remote.length != null && remote.length! > 0) {
+      onProgress(offset, remote.length!);
     }
 
     // A process may have stopped after the last byte but before the rename.

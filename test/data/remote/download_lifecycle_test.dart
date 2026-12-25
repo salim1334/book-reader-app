@@ -1,5 +1,6 @@
 import 'package:book_store/data/local/database_schema.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:book_store/data/local/daos/book_dao.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
@@ -39,6 +40,7 @@ class _Chapters extends ChapterRemoteSource {
   Future<RemoteChapter> fetchPages(
     String chapterId, {
     CancelToken? cancelToken,
+    void Function(int received, int total)? onProgress,
   }) async {
     if (!started.isCompleted) started.complete();
     throw await cancelToken!.whenCancel;
@@ -53,20 +55,37 @@ class _Sync extends SyncManager {
   Future<bool> isOnline() async => true;
 }
 
-class _ProgressSync extends _Sync {
-  _ProgressSync(super.books, super.chapters, super.dao);
-  final started = <String>{};
-  final release = Completer<void>();
+class _FailOnceChapters extends ChapterRemoteSource {
+  _FailOnceChapters(this.chapter);
+  final RemoteChapter chapter;
+  var fetchCount = 0;
 
   @override
-  Future<void> downloadChapter(
+  Future<RemoteChapter> fetchPages(
     String chapterId, {
-    void Function(double)? onProgress,
+    CancelToken? cancelToken,
+    void Function(int received, int total)? onProgress,
   }) async {
-    started.add(chapterId);
-    onProgress?.call(0.5);
-    await release.future;
+    fetchCount++;
+    if (fetchCount == 1) {
+      throw DioException(
+        requestOptions: RequestOptions(path: '/chapters/$chapterId'),
+        type: DioExceptionType.connectionError,
+        error: const SocketException('Network is unreachable'),
+      );
+    }
+    return chapter;
   }
+}
+
+class _RetrySync extends SyncManager {
+  _RetrySync(_Books books, _FailOnceChapters chapters, BookDao dao)
+    : super(books, chapters, DownloadManager(), dao: dao);
+
+  bool online = true;
+
+  @override
+  Future<bool> isOnline() async => online;
 }
 
 Future<void> _until(bool Function() condition) async {
@@ -137,18 +156,59 @@ void main() {
     );
   }
 
-  test('book progress is weighted by chapter count', () async {
-    await seed('a', ['a1', 'a2', 'a3', 'a4']);
-    await seed('b', ['b1']);
-    final sync = _ProgressSync(books, chapters, dao);
-    final a = sync.downloadBook('a');
-    final b = sync.downloadBook('b');
-    await _until(() => sync.started.length == 2);
-    // Half of one chapter in each book is 1/5 of the total chapters.
-    expect(sync.activeDownloadProgress, closeTo(0.2, 0.0001));
-    sync.release.complete();
-    await Future.wait([a, b]);
+  test('active progress is weighted by expected transfer bytes', () async {
+    final sync = _Sync(books, chapters, dao);
+    sync.activeTransfers.addAll({
+      'chapter:small': const DownloadTransfer('audio', 50, 100),
+      'chapter:large': const DownloadTransfer('images', 25, 300),
+    });
+
+    expect(sync.receivedBytes, 75);
+    expect(sync.totalBytes, 400);
+    expect(sync.activeDownloadProgress, closeTo(0.1875, 0.0001));
+
+    sync.activeTransfers['chapter:unknown'] = const DownloadTransfer(
+      'audio',
+      0,
+      null,
+    );
+    expect(sync.totalBytes, isNull);
     expect(sync.activeDownloadProgress, isNull);
+
+    sync.activeTransfers.clear();
+    expect(sync.activeDownloadProgress, isNull);
+  });
+
+  test('automatically resumes a pending chapter when network returns', () async {
+    await seed('a', ['a1']);
+    const chapter = RemoteChapter(
+      id: 'a1',
+      bookId: 'a',
+      title: 'a1',
+      orderIndex: 0,
+      version: 1,
+    );
+    final remote = _FailOnceChapters(chapter);
+    final sync = _RetrySync(books, remote, dao);
+
+    try {
+      await expectLater(
+        sync.downloadChapter('a1'),
+        throwsA(isA<DownloadRetryScheduledException>()),
+      );
+      expect((await dao.getQueueItem('a1'))?['status'], 'PENDING_RETRY');
+
+      sync.online = false;
+      await Future<void>.delayed(const Duration(milliseconds: 2200));
+      sync.online = true;
+      await Future<void>.delayed(const Duration(seconds: 6));
+
+      expect(remote.fetchCount, 2);
+      expect(await dao.getQueueItem('a1'), isNull);
+      expect((await dao.getChapter('a1'))?.isDownloaded, isTrue);
+    } finally {
+      await sync.cancelDownload('a1');
+    }
   });
 
   test(

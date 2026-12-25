@@ -1,4 +1,5 @@
 import 'package:book_store/data/remote/api_client.dart';
+import 'package:book_store/data/remote/models/download_size_estimate.dart';
 import 'package:book_store/data/remote/models/remote_book.dart';
 import 'package:dio/dio.dart';
 
@@ -46,5 +47,14 @@ class BookRemoteSource {
       throw Exception('Book $bookId is not published');
     }
     return book;
+  }
+
+  Future<DownloadSizeEstimate> fetchDownloadSize(String bookId) async {
+    final response = await _client.dio.get(
+      'catalog/books/$bookId/download-size',
+    );
+    return DownloadSizeEstimate.fromJson(
+      Map<String, dynamic>.from(response.data as Map),
+    );
   }
 }

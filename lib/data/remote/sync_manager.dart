@@ -16,6 +16,7 @@ import 'package:book_store/data/remote/catalog_sync_service.dart';
 import 'package:book_store/data/remote/chapter_remote_source.dart';
 import 'package:book_store/data/remote/download_manager.dart';
 import 'package:book_store/data/remote/models/remote_book.dart';
+import 'package:book_store/data/remote/models/download_size_estimate.dart';
 import 'package:book_store/data/remote/models/remote_chapter.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/catalog/application/category_catalog.dart';
@@ -41,6 +42,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   static const _defaultSyncInterval = Duration(minutes: 15);
   static const _resumeDebounce = Duration(seconds: 3);
   static const _maxRetries = 3;
+  static const _networkRetryPollInterval = Duration(seconds: 5);
 
   Timer? _periodicSyncTimer;
   Timer? _resumeSyncTimer;
@@ -51,6 +53,8 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   /// Tokens for cancelling in-flight chapter downloads.
   final _cancelTokens = <String, CancelToken>{};
   final _chapterProgressListeners = <String, Set<void Function(double)>>{};
+  final _downloadSizeRequests = <String, Future<DownloadSizeEstimate?>>{};
+  final _retryTimers = <String, Timer>{};
 
   Future<void> _chapterTail = Future<void>.value();
   final _chapterBooks = <String, String>{}.obs;
@@ -58,6 +62,8 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   final _activeBookWeights = <String, int>{}.obs;
   final pausedBookIds = <String>{}.obs;
   final pausedChapterIds = <String>{}.obs;
+  final pendingRetryChapterIds = <String>{}.obs;
+  final failedChapterIds = <String>{}.obs;
   final _completedDownloads = StreamController<String>.broadcast();
   Stream<String> get completedDownloads => _completedDownloads.stream;
   final interruptedChapterIds = <String>{};
@@ -69,6 +75,12 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     if (_clearingDownloads) throw StateError('Downloads are being cleared');
     _clearingDownloads = true;
     try {
+      for (final timer in _retryTimers.values) {
+        timer.cancel();
+      }
+      _retryTimers.clear();
+      pendingRetryChapterIds.clear();
+      failedChapterIds.clear();
       for (final token in _cancelTokens.values.toList()) {
         if (!token.isCancelled) token.cancel('Downloads cleared');
       }
@@ -153,7 +165,8 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     try {
       await updateBook(bookId);
     } catch (error) {
-      if (error is! DioException || !CancelToken.isCancel(error)) {
+      if (error is! DownloadRetryScheduledException &&
+          (error is! DioException || !CancelToken.isCancel(error))) {
         pausedBookIds.add(bookId);
         await _dao!.setDownloadPaused('book:$bookId', true);
       }
@@ -164,6 +177,11 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   Future<void> cancelBookDownload(String bookId) async {
     await _stopBookDownload(bookId);
     await _ensureDb();
+    for (final chapter in await _dao!.getChapters(bookId)) {
+      _retryTimers.remove(chapter.id)?.cancel();
+      pendingRetryChapterIds.remove(chapter.id);
+      failedChapterIds.remove(chapter.id);
+    }
     await _dao!.deleteBookQueue(bookId);
     await forgetPausedBook(bookId);
     await _downloadManager.deleteBookPartials(bookId);
@@ -233,6 +251,12 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   void onClose() {
     _stopPeriodicSync();
     _resumeSyncTimer?.cancel();
+    for (final timer in _retryTimers.values) {
+      timer.cancel();
+    }
+    _retryTimers.clear();
+    pendingRetryChapterIds.clear();
+    failedChapterIds.clear();
     unawaited(_completedDownloads.close());
     WidgetsBinding.instance.removeObserver(this);
     super.onClose();
@@ -364,7 +388,13 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
     final clock = Stopwatch()..start();
     var lastUpdateMs = -100;
-    activeTransfers[key] = DownloadTransfer(assetType, 0, null);
+    activeTransfers[key] = DownloadTransfer(
+      assetType,
+      0,
+      null,
+      bookId: bookId,
+      chapterId: chapterId,
+    );
     return _downloadManager.downloadAsset(
       assetType: assetType,
       bookId: bookId,
@@ -380,31 +410,97 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
           assetType,
           received,
           total > 0 ? total : null,
+          bookId: bookId,
+          chapterId: chapterId,
         );
       },
     );
   }
 
-  /// Chapter-weighted progress. Chapters belonging to a running book are
-  /// already represented by that book and must not be counted twice.
-  double? get activeDownloadProgress {
-    var completed = 0.0;
-    var units = 0;
-    for (final entry in _activeBookWeights.entries) {
-      units += entry.value;
-      completed += entry.value * (bookDownloadProgress[entry.key] ?? 0);
+  Future<RemoteChapter> _fetchChapterTracked(
+    String chapterId,
+    String bookId,
+    CancelToken cancelToken,
+  ) {
+    final key = 'chapter:$chapterId';
+    final clock = Stopwatch()..start();
+    var lastUpdateMs = -100;
+    activeTransfers[key] = DownloadTransfer(
+      'text',
+      0,
+      null,
+      bookId: bookId,
+      chapterId: chapterId,
+    );
+    return _chapterRemoteSource.fetchPages(
+      chapterId,
+      cancelToken: cancelToken,
+      onProgress: (received, total) {
+        if (cancelToken.isCancelled) return;
+        final now = clock.elapsedMilliseconds;
+        if (now - lastUpdateMs < 100 && received < total) return;
+        lastUpdateMs = now;
+        activeTransfers[key] = DownloadTransfer(
+          'text',
+          received,
+          total > 0 ? total : null,
+          bookId: bookId,
+          chapterId: chapterId,
+        );
+      },
+    );
+  }
+
+  DownloadTransfer? transferForBook(String bookId) {
+    final direct = activeTransfers['book:$bookId'];
+    if (direct != null) return direct;
+    for (final transfer in activeTransfers.values) {
+      if (transfer.bookId == bookId) return transfer;
     }
-    for (final entry in _chapterBooks.entries) {
-      final token = _cancelTokens['chapter:${entry.key}'];
-      if (_activeBookWeights.containsKey(entry.value) ||
-          token == null ||
-          token.isCancelled) {
-        continue;
+    return null;
+  }
+
+  DownloadTransfer? transferForChapter(String chapterId) =>
+      activeTransfers['chapter:$chapterId'];
+
+  /// Returns one cached estimate containing the full book and per-chapter sizes.
+  /// Cards share the same request while the preview is visible.
+  Future<DownloadSizeEstimate?> downloadSizeEstimate(String bookId) {
+    return _downloadSizeRequests.putIfAbsent(bookId, () async {
+      try {
+        return await _bookRemoteSource.fetchDownloadSize(bookId);
+      } catch (error) {
+        AppLog.error('download_size_estimate_failed', error);
+        return null;
       }
-      units++;
-      completed += chapterDownloadProgress[entry.key] ?? 0;
+    });
+  }
+
+  /// Bytes received by all currently tracked asset transfers.
+  int get receivedBytes => activeTransfers.values.fold(
+    0,
+    (sum, transfer) => sum + transfer.received,
+  );
+
+  /// Expected bytes for the currently tracked transfers, when all are known.
+  /// A null total means at least one server has not reported a content length.
+  int? get totalBytes {
+    final transfers = activeTransfers.values;
+    if (transfers.isEmpty ||
+        transfers.any(
+          (transfer) => transfer.total == null || transfer.total! <= 0,
+        )) {
+      return null;
     }
-    return units == 0 ? null : (completed / units).clamp(0.0, 1.0);
+    return transfers.fold<int>(0, (sum, transfer) => sum + transfer.total!);
+  }
+
+  /// Global transfer progress is based on bytes, so a large asset contributes
+  /// proportionally more than a small one.
+  double? get activeDownloadProgress {
+    final total = totalBytes;
+    if (total == null) return null;
+    return (receivedBytes / total).clamp(0.0, 1.0);
   }
 
   /// Prevent new work for this book while its queue and files are removed.
@@ -696,6 +792,9 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       return Future.error(StateError('Downloads are being cleared'));
     }
     final key = 'chapter:$chapterId';
+    _retryTimers.remove(chapterId)?.cancel();
+    pendingRetryChapterIds.remove(chapterId);
+    failedChapterIds.remove(chapterId);
     interruptedChapterIds.remove(chapterId);
     pausedChapterIds.remove(chapterId);
     final existingTask = _activeDownloads[key];
@@ -776,10 +875,13 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     syncState.value = SyncState.downloading;
     currentDownload?.value = 'Fetching chapter...';
     chapterDownloadProgress[chapterId] = 0.01;
+    var retryCount = 0;
     try {
       final queueItem = await _dao!.getQueueItem(chapterId);
       if (cancelToken.isCancelled) return;
-      final retryCount = (queueItem?['retry_count'] as num?)?.toInt() ?? 0;
+      retryCount = queueItem?['status'] == 'FAILED'
+          ? 0
+          : (queueItem?['retry_count'] as num?)?.toInt() ?? 0;
       await _dao!.insertQueueItem(
         chapterId: chapterId,
         bookId: existing.bookId,
@@ -794,9 +896,10 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
         status: 'DOWNLOADING',
         progress: 0,
       );
-      final chapter = await _chapterRemoteSource.fetchPages(
+      final chapter = await _fetchChapterTracked(
         chapterId,
-        cancelToken: cancelToken,
+        existing.bookId,
+        cancelToken,
       );
       if (cancelToken.isCancelled) return;
       final previousAssets = await _dao!.getDownloadedAssets(chapterId);
@@ -819,9 +922,12 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       }
       final textAssetPaths = <String, String>{};
       final totalAssets =
-          (chapter.pages?.length ?? 0) + (chapter.audios?.length ?? 0) +
-          {for (final page in chapter.texts ?? const <RemoteTextPage>[])
-            ...managedImageSources(page.documentJson)}.length;
+          (chapter.pages?.length ?? 0) +
+          (chapter.audios?.length ?? 0) +
+          {
+            for (final page in chapter.texts ?? const <RemoteTextPage>[])
+              ...managedImageSources(page.documentJson),
+          }.length;
       var completedAssets = 0;
       void report() {
         final progress = totalAssets == 0 ? 0.5 : completedAssets / totalAssets;
@@ -861,8 +967,10 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
         ),
       );
       await _dao!.markChapterDownloaded(chapterId, true);
-      _completedDownloads.add(existing.bookId);
       await _dao!.deleteQueueItem(chapterId);
+      _completedDownloads.add(existing.bookId);
+      pendingRetryChapterIds.remove(chapterId);
+      failedChapterIds.remove(chapterId);
       if (!cancelToken.isCancelled) {
         try {
           await _ensureBookCoverDownloaded(
@@ -879,12 +987,23 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
         await _dao!.deleteQueueItem(chapterId);
         return;
       }
+      final nextRetryCount = retryCount + 1;
       await _dao!.incrementRetryCount(chapterId);
+      final willRetry =
+          _isRetryableNetworkError(e) && nextRetryCount <= _maxRetries;
       await _dao!.updateQueueStatus(
         chapterId: chapterId,
-        status: 'FAILED',
+        status: willRetry ? 'PENDING_RETRY' : 'FAILED',
         progress: 0,
       );
+      if (willRetry) {
+        failedChapterIds.remove(chapterId);
+        pendingRetryChapterIds.add(chapterId);
+        _scheduleChapterRetry(chapterId, nextRetryCount);
+        throw DownloadRetryScheduledException(chapterId);
+      }
+      pendingRetryChapterIds.remove(chapterId);
+      failedChapterIds.add(chapterId);
       rethrow;
     } finally {
       currentDownloadingChapterId.value = null;
@@ -895,6 +1014,9 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
 
   /// Signals cancellation immediately and completes after the worker has stopped.
   Future<void> cancelDownload(String chapterId) async {
+    _retryTimers.remove(chapterId)?.cancel();
+    pendingRetryChapterIds.remove(chapterId);
+    failedChapterIds.remove(chapterId);
     final key = 'chapter:$chapterId';
     final token = _cancelTokens[key];
     if (token != null) interruptedChapterIds.add(chapterId);
@@ -915,7 +1037,110 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     }
   }
 
-  /// Restores pending work and retries failed chapters after a catalog sync.
+  bool _isRetryableNetworkError(Object error) {
+    if (error is SocketException ||
+        error is TimeoutException ||
+        error is HandshakeException) {
+      return true;
+    }
+    if (error is DioException) {
+      if (CancelToken.isCancel(error)) return false;
+      if (const {
+        DioExceptionType.connectionTimeout,
+        DioExceptionType.sendTimeout,
+        DioExceptionType.receiveTimeout,
+        DioExceptionType.connectionError,
+      }.contains(error.type)) {
+        return true;
+      }
+      final status = error.response?.statusCode;
+      if (status == 408 ||
+          status == 425 ||
+          status == 429 ||
+          (status != null && status >= 500)) {
+        return true;
+      }
+      if (error.error != null) return _isRetryableNetworkError(error.error!);
+    }
+    final message = error.toString().toLowerCase();
+    return message.contains('no internet connection') ||
+        message.contains('socketexception') ||
+        message.contains('network is unreachable') ||
+        message.contains('connection reset') ||
+        message.contains('connection aborted') ||
+        message.contains('connection closed') ||
+        message.contains('incomplete download') ||
+        message.contains('connection closed before') ||
+        message.contains('failed host lookup') ||
+        message.contains('timed out') ||
+        message.contains('timeout');
+  }
+
+  void _scheduleChapterRetry(
+    String chapterId,
+    int retryCount, {
+    bool pollingNetwork = false,
+  }) {
+    if (retryCount > _maxRetries || _retryTimers.containsKey(chapterId)) {
+      return;
+    }
+    final exponent = retryCount < 1 ? 1 : retryCount;
+    final delay = pollingNetwork
+        ? _networkRetryPollInterval
+        : Duration(seconds: 1 << exponent);
+    _retryTimers[chapterId] = Timer(delay, () {
+      _retryTimers.remove(chapterId);
+      unawaited(_retryChapterWhenOnline(chapterId));
+    });
+  }
+
+  Future<void> _retryChapterWhenOnline(String chapterId) async {
+    if (_clearingDownloads) return;
+    try {
+      await _ensureDb();
+      final item = await _dao!.getQueueItem(chapterId);
+      if (item == null || item['status'] != 'PENDING_RETRY') {
+        pendingRetryChapterIds.remove(chapterId);
+        return;
+      }
+      final retryCount = (item['retry_count'] as num?)?.toInt() ?? 0;
+      final bookId = item['book_id'] as String? ?? '';
+      if (retryCount > _maxRetries) {
+        pendingRetryChapterIds.remove(chapterId);
+        failedChapterIds.add(chapterId);
+        await _dao!.updateQueueStatus(
+          chapterId: chapterId,
+          status: 'FAILED',
+          progress: 0,
+        );
+        return;
+      }
+      if (_deletingBooks.contains(bookId) ||
+          pausedBookIds.contains(bookId) ||
+          pausedChapterIds.contains(chapterId)) {
+        return;
+      }
+      final offlineMode =
+          Get.isRegistered<SettingsRepository>() &&
+          Get.find<SettingsRepository>().offlineMode.value;
+      if (offlineMode || !await isOnline()) {
+        _scheduleChapterRetry(chapterId, retryCount, pollingNetwork: true);
+        return;
+      }
+      try {
+        await downloadChapter(chapterId);
+      } on DownloadRetryScheduledException {
+        // A later retry has already been scheduled with a longer delay.
+      } catch (error) {
+        AppLog.error('automatic_chapter_retry_failed', error);
+      }
+    } catch (error) {
+      AppLog.error('could_not_schedule_chapter_retry', error);
+      _scheduleChapterRetry(chapterId, _maxRetries, pollingNetwork: true);
+    }
+  }
+
+  /// Restores pending work and schedules retryable chapters after a catalog sync.
   Future<void> _processDownloadQueue() async {
     await _ensureDb();
     final queue = await _dao!.getQueue();
@@ -930,9 +1155,20 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
           pausedChapterIds.contains(chapterId)) {
         continue;
       }
-      if (status == 'PENDING' ||
-          status == 'DOWNLOADING' ||
-          (status == 'FAILED' && retries < _maxRetries)) {
+      if (status == 'PENDING_RETRY') {
+        if (retries <= _maxRetries) {
+          pendingRetryChapterIds.add(chapterId);
+          _scheduleChapterRetry(chapterId, retries);
+        } else {
+          pendingRetryChapterIds.remove(chapterId);
+          failedChapterIds.add(chapterId);
+          await _dao!.updateQueueStatus(
+            chapterId: chapterId,
+            status: 'FAILED',
+            progress: 0,
+          );
+        }
+      } else if (status == 'PENDING' || status == 'DOWNLOADING') {
         unawaited(
           downloadChapter(chapterId).catchError((Object e) {
             AppLog.error('could_not_restore_chapter_download', e);
@@ -1009,7 +1245,10 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     await _dao!.updateBookCover(bookId, localPath);
   }
 
-  Future<void> _persistTextContent(RemoteChapter chapter, Map<String, String> assetPaths) async {
+  Future<void> _persistTextContent(
+    RemoteChapter chapter,
+    Map<String, String> assetPaths,
+  ) async {
     if (chapter.texts == null) return;
 
     final contentText = chapter.texts!.map((t) => t.content).join('\n\n');
@@ -1035,11 +1274,16 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       contentSegmentsJson: segmentsJson,
       textBlocksJson: jsonEncode([
         for (final text in chapter.texts!)
-          TextBlock(id: text.id, content: text.content, version: text.version,
-            documentJson: text.documentJson, assetPaths: {
+          TextBlock(
+            id: text.id,
+            content: text.content,
+            version: text.version,
+            documentJson: text.documentJson,
+            assetPaths: {
               for (final src in managedImageSources(text.documentJson))
                 if (assetPaths.containsKey(src)) src: assetPaths[src]!,
-            }).toJson(),
+            },
+          ).toJson(),
       ]),
     );
   }
@@ -1050,19 +1294,31 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     if (local.textBlocks?.isNotEmpty == true || !await isOnline()) return;
     final remote = await _chapterRemoteSource.fetchPages(local.id);
     final blocks = remote.texts;
-    if (remote.bookId != local.bookId || remote.version != local.version ||
-        blocks == null || blocks.isEmpty || blocks.any((b) => b.id.isEmpty || b.documentJson != null) ||
+    if (remote.bookId != local.bookId ||
+        remote.version != local.version ||
+        blocks == null ||
+        blocks.isEmpty ||
+        blocks.any((b) => b.id.isEmpty || b.documentJson != null) ||
         blocks.map((b) => b.content).join('\n\n') != local.contentText) {
       return;
     }
     await _ensureDb();
     final latest = await _dao!.getChapter(local.id);
-    if (latest == null || latest.version != local.version ||
-        latest.contentText != local.contentText) return;
-    await _dao!.saveTextBlocks(local.id, jsonEncode([
-      for (final block in blocks)
-        TextBlock(id: block.id, content: block.content, version: block.version).toJson(),
-    ]));
+    if (latest == null ||
+        latest.version != local.version ||
+        latest.contentText != local.contentText)
+      return;
+    await _dao!.saveTextBlocks(
+      local.id,
+      jsonEncode([
+        for (final block in blocks)
+          TextBlock(
+            id: block.id,
+            content: block.content,
+            version: block.version,
+          ).toJson(),
+      ]),
+    );
   }
 
   Future<Set<String>> _downloadMedia(
@@ -1078,14 +1334,19 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       for (final source in managedImageSources(page.documentJson)) {
         if (textAssetPaths.containsKey(source)) continue;
         final localPath = await _downloadTracked(
-          key: 'chapter:${chapter.id}', assetType: 'text_images',
-          bookId: bookId, chapterId: chapter.id, remotePath: source,
+          key: 'chapter:${chapter.id}',
+          assetType: 'text_images',
+          bookId: bookId,
+          chapterId: chapter.id,
+          remotePath: source,
           cancelToken: cancelToken,
         );
         textAssetPaths[source] = localPath;
         paths.add(localPath);
         await _dao!.insertDownloadedAsset(
-          chapterId: chapter.id, assetType: 'TEXT_IMAGE', filePath: localPath,
+          chapterId: chapter.id,
+          assetType: 'TEXT_IMAGE',
+          filePath: localPath,
         );
         onAssetComplete?.call();
       }
@@ -1173,11 +1434,24 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
 
 enum SyncState { idle, syncing, downloading, error }
 
+class DownloadRetryScheduledException implements Exception {
+  const DownloadRetryScheduledException(this.chapterId);
+  final String chapterId;
+}
+
 /// Byte progress for the current asset of a book or chapter download.
 class DownloadTransfer {
-  const DownloadTransfer(this.assetType, this.received, this.total);
+  const DownloadTransfer(
+    this.assetType,
+    this.received,
+    this.total, {
+    this.bookId,
+    this.chapterId,
+  });
 
   final String assetType;
   final int received;
   final int? total;
+  final String? bookId;
+  final String? chapterId;
 }

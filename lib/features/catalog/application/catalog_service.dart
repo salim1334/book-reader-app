@@ -1,6 +1,7 @@
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/constants/app_texts.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
+import 'package:book_store/core/utils/download_error_message.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
@@ -97,11 +98,18 @@ class CatalogService extends GetxService {
       }
       await refresh(offlineOnly: settings.offlineMode.value);
       SnackbarHelper.show(AppTexts.homeBookDownloaded(book.title));
-    } on StorageFullException catch (e) {
-      SnackbarHelper.show(e.toString());
+    } on StorageFullException {
+      // DownloadManager already presented the storage warning.
+    } on DownloadRetryScheduledException {
+      // The interrupted chapter remains queued for automatic retry.
     } on DioException catch (e) {
       if (!CancelToken.isCancel(e))
-        SnackbarHelper.show(AppTexts.homeDownloadFailed);
+        SnackbarHelper.show(
+          DownloadErrorMessage.forError(
+            e,
+            fallback: AppTexts.homeDownloadFailed,
+          ),
+        );
     } catch (_) {
       SnackbarHelper.show(AppTexts.homeDownloadFailed);
     }

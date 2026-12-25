@@ -188,8 +188,11 @@ class FakeChapterRemoteSource extends ChapterRemoteSource {
   }
 
   @override
-  Future<RemoteChapter> fetchPages(String chapterId, {CancelToken? cancelToken}) async =>
-      fetchChapter(chapterId);
+  Future<RemoteChapter> fetchPages(
+    String chapterId, {
+    CancelToken? cancelToken,
+    void Function(int received, int total)? onProgress,
+  }) async => fetchChapter(chapterId);
 }
 
 class FakeDownloadManager extends DownloadManager {
