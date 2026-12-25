@@ -1,39 +1,25 @@
-import 'package:book_store/common/widgets/book_card_metadata.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
-import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:flutter/material.dart';
 
 /// Stays at the top while the collection below it scrolls.
 class CategoryFilterHeader extends StatelessWidget {
   const CategoryFilterHeader({
     super.key,
-    this.books = const [],
-    this.labels,
+    required this.labels,
     required this.selected,
     required this.onChanged,
   });
 
-  final Iterable<LocalBook> books;
-  final Map<String, String>? labels;
+  final Map<String, String> labels;
   final String? selected;
   final ValueChanged<String?> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final height = 24 + MediaQuery.textScalerOf(context).scale(24);
-    final categories = labels == null
-        ? BookCardMetadata.categories(context, books)
-        : [
-            for (final entry in labels!.entries)
-              (
-                key: entry.key,
-                label: entry.key.startsWith('sample:')
-                    ? '${UiCopy.text(context, 'Sample')}: ${UiCopy.text(context, entry.value)}'
-                    : entry.key == 'uncategorized'
-                    ? UiCopy.text(context, 'Uncategorized')
-                    : entry.value,
-              ),
-          ];
+    final categories = [
+      for (final entry in labels.entries) (key: entry.key, label: entry.value),
+    ];
     return SliverPersistentHeader(
       pinned: true,
       delegate: _CategoryHeaderDelegate(
@@ -99,4 +85,13 @@ void revealCategoryList(ScrollController controller, double headerOffset) {
       );
     }
   });
+}
+
+void notifyCategoryRemoved(BuildContext context) {
+  final message = switch (Localizations.localeOf(context).languageCode) {
+    'am' => 'ይህ ምድብ ከአሁን በኋላ የለም። ሁሉም መጻሕፍት ታይተዋል።',
+    'ar' => 'لم تعد هذه الفئة متاحة. يتم عرض كل الكتب.',
+    _ => 'This category is no longer available. Showing all books.',
+  };
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(message)));
 }

@@ -9,6 +9,39 @@ class CopyLocalizationsAr extends CopyLocalizations {
   CopyLocalizationsAr([String locale = 'ar']) : super(locale);
 
   @override
+  String get copyRichChapterOutline => 'مخطط الفصل';
+
+  @override
+  String get copyRichNoHeadings => 'لا توجد عناوين في هذا الفصل';
+
+  @override
+  String get copyRichBlockNotes => 'ملاحظات الفقرة';
+
+  @override
+  String get copyRichPageNotes => 'ملاحظات الصفحة';
+
+  @override
+  String get copyRichFootnote => 'حاشية';
+
+  @override
+  String get copyRichClose => 'إغلاق';
+
+  @override
+  String get copyRichLinkFailed => 'تعذر فتح الرابط.';
+
+  @override
+  String get copyRichImageUnavailable => 'الصورة غير متاحة';
+
+  @override
+  String get copyRichNote => 'ملاحظة';
+
+  @override
+  String get copyRichTip => 'نصيحة';
+
+  @override
+  String get copyRichWarning => 'تحذير';
+
+  @override
   String get copyImageNoteType => 'ملاحظات الصور';
 
   @override

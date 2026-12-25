@@ -3,6 +3,7 @@ import 'package:book_store/common/widgets/cover_image.dart';
 import 'package:book_store/core/widgets/design/status_pill.dart';
 import 'package:book_store/features/home/domain/entities/continue_reading.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 
 class ReadingHistoryCover extends StatelessWidget {
   const ReadingHistoryCover({
@@ -127,12 +128,12 @@ class ContinueReadingCard extends StatelessWidget {
                             reading.book.chapterCount,
                           ),
                         ),
-                        StatusPill(
+                        Obx(() => StatusPill(
                           label: BookCardMetadata.category(
                             context,
                             reading.book,
                           ),
-                        ),
+                        )),
                       ],
                     ),
                   ],

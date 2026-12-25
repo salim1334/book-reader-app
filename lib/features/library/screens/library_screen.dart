@@ -8,6 +8,7 @@ import 'package:book_store/core/widgets/design/feature_empty_state.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/features/catalog/application/catalog_service.dart';
+import 'package:book_store/features/catalog/application/category_catalog.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -24,6 +25,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final _search = TextEditingController();
   late final browser = catalog.createBrowser();
   Worker? _revisionWorker;
+  Worker? _categoryWorker;
   Timer? _searchTimer;
   String query = '';
   LocalBookType? format;
@@ -37,9 +39,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _scroll.addListener(_loadMore);
     _revisionWorker = ever(catalog.revision, (_) => browser.reload());
     unawaited(_applyFilters());
-    if (catalog.categoryLabels.isEmpty) {
-      unawaited(catalog.loadCategories().catchError((Object _) {}));
-    }
+    _categoryWorker = ever(Get.find<CategoryCatalog>().categories, (_) {
+      if (mounted && category != null &&
+          !Get.find<CategoryCatalog>().categories.containsKey(category)) {
+        _changeFilters(() => category = null);
+        notifyCategoryRemoved(context);
+      }
+    });
   }
 
   void _loadMore() {
@@ -70,6 +76,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void dispose() {
     _searchTimer?.cancel();
     _revisionWorker?.dispose();
+    _categoryWorker?.dispose();
     browser.dispose();
     _scroll.dispose();
     _search.dispose();
@@ -93,7 +100,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(title: Text(UiCopy.text(context, 'Library'))),
       body: Obx(() {
         final books = browser.books.toList();
-        final labels = Map<String, String>.of(catalog.categoryLabels);
+        final labels = catalog.categoryLabelsFor(
+          Localizations.localeOf(context).languageCode,
+        );
         return CustomScrollView(
           controller: _scroll,
           slivers: [

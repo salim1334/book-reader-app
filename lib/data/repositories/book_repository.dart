@@ -31,8 +31,6 @@ class BookRepository extends GetxService {
     limit: limit,
   );
 
-  Future<List<String?>> getCatalogCategories() => _dao.getCatalogCategories();
-
   Future<Map<String, ({bool downloaded, double progress, bool favorite})>>
   getCatalogStats({Set<String>? ids}) => _dao.getCatalogStats(ids: ids);
 

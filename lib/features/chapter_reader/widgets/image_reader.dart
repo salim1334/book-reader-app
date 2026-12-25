@@ -95,6 +95,7 @@ class ImageReader extends GetView<ImageReaderController> {
               final pageController = controller.getPhotoController(index);
 
               return PhotoViewGalleryPageOptions(
+                onTapUp: (_, _, _) => chapterController.toggleImmersiveMode(),
                 imageProvider: media.images[index].startsWith('assets/')
                     ? AssetImage(media.images[index])
                     : FileImage(File(media.images[index])),
@@ -114,7 +115,7 @@ class ImageReader extends GetView<ImageReaderController> {
             },
           ),
 
-          if (scrollDirection == Axis.horizontal) ...[
+          if (!immersive && scrollDirection == Axis.horizontal) ...[
             if (controller.currentPageIndex.value > 0)
               Positioned(
                 left: 12,
@@ -141,7 +142,7 @@ class ImageReader extends GetView<ImageReaderController> {
                   ),
                 ),
               ),
-          ] else ...[
+          ] else if (!immersive) ...[
             if (controller.currentPageIndex.value > 0)
               Positioned(
                 top: 60,

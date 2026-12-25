@@ -9,15 +9,61 @@ class AudioResumeBanner extends StatelessWidget {
     required this.onRestart,
     required this.onDismiss,
     this.trackTitle,
+    this.compact = false,
   });
   final String time;
   final String? trackTitle;
+  final bool compact;
   final VoidCallback onResume, onRestart, onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = theme.colorScheme;
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: c.primaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                Icon(
+                  Icons.history_rounded,
+                  color: c.onPrimaryContainer,
+                  size: 20,
+                ),
+                Text(
+                  '${UiCopy.text(context, 'Resume from')} $time',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: c.onPrimaryContainer,
+                  ),
+                ),
+                TextButton(
+                  onPressed: onRestart,
+                  child: Text(UiCopy.text(context, 'Start over')),
+                ),
+                FilledButton(
+                  onPressed: onResume,
+                  child: Text(UiCopy.text(context, 'Resume')),
+                ),
+                IconButton(
+                  tooltip: UiCopy.text(context, 'Dismiss'),
+                  onPressed: onDismiss,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: DecoratedBox(

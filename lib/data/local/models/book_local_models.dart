@@ -54,6 +54,7 @@ class LocalBook {
     this.pdfDownloadVersion,
     this.chapterCount,
     this.categoryName,
+    this.categoryId,
     this.authorName,
     this.scholarName,
     required this.type,
@@ -71,6 +72,7 @@ class LocalBook {
   final int? pdfDownloadVersion;
   final int? chapterCount;
   final String? categoryName;
+  final String? categoryId;
   final String? authorName;
   final String? scholarName;
   final LocalBookType type;
@@ -88,6 +90,7 @@ class LocalBook {
     'pdf_download_version': pdfDownloadVersion,
     'chapter_count': chapterCount,
     'category_name': categoryName,
+    'category_id': categoryId,
     'author_name': authorName,
     'scholar_name': scholarName,
     'book_type': type.dbValue,
@@ -107,6 +110,7 @@ class LocalBook {
       pdfDownloadVersion: (row['pdf_download_version'] as num?)?.toInt(),
       chapterCount: (row['chapter_count'] as num?)?.toInt(),
       categoryName: row['category_name']?.toString(),
+      categoryId: row['category_id']?.toString(),
       authorName: row['author_name']?.toString(),
       scholarName: row['scholar_name']?.toString(),
       type: LocalBookTypeX.fromDb(row['book_type']?.toString() ?? 'TEXT'),
@@ -170,13 +174,24 @@ class TextSegment {
 }
 
 class TextBlock {
-  const TextBlock({required this.id, required this.content, required this.version});
+  const TextBlock({required this.id, required this.content, required this.version,
+    this.documentJson, this.assetPaths = const {}});
   final String id, content;
   final int version;
-  Map<String, Object?> toJson() => {'id': id, 'content': content, 'version': version};
+  final Map<String, dynamic>? documentJson;
+  final Map<String, String> assetPaths;
+  Map<String, Object?> toJson() => {
+    'id': id, 'content': content, 'version': version,
+    if (documentJson != null) 'documentJson': documentJson,
+    if (assetPaths.isNotEmpty) 'assetPaths': assetPaths,
+  };
   factory TextBlock.fromJson(Map<String, dynamic> json) => TextBlock(
     id: json['id'] as String, content: json['content'] as String,
     version: (json['version'] as num?)?.toInt() ?? 0,
+    documentJson: json['documentJson'] is Map
+        ? Map<String, dynamic>.from(json['documentJson'] as Map) : null,
+    assetPaths: json['assetPaths'] is Map
+        ? Map<String, String>.from(json['assetPaths'] as Map) : const {},
   );
 }
 

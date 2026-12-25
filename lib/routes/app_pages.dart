@@ -68,8 +68,7 @@ class AppPages {
     ),
     GetPage(
       name: Routes.chapterReader,
-      page: () =>
-          const AppShell(readerPlayer: true, child: ChapterReaderScreen()),
+      page: () => const ChapterReaderScreen(),
       binding: ChapterReaderBinding(),
       transition: Transition.rightToLeft,
     ),
@@ -77,13 +76,10 @@ class AppPages {
       name: Routes.pdfReader,
       page: () {
         final args = Get.arguments as PdfReaderArgs;
-        return AppShell(
-          readerPlayer: true,
-          child: PdfReaderScreen(
+        return PdfReaderScreen(
             bookId: args.bookId,
             pdfPath: args.pdfPath,
             initialPage: args.initialPage,
-          ),
         );
       },
       transition: Transition.rightToLeft,

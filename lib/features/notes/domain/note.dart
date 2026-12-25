@@ -15,13 +15,14 @@ class NoteAnchor {
     this.chapterId,
     this.chapterTitle,
     this.blockId,
+    this.subBlockId,
     this.page,
     this.fingerprint,
   });
 
   final String bookId, bookTitle;
   final NoteKind kind;
-  final String? scholar, chapterId, chapterTitle, blockId, fingerprint;
+  final String? scholar, chapterId, chapterTitle, blockId, subBlockId, fingerprint;
   final int? revision, page;
 
   String get citation {
@@ -49,6 +50,7 @@ class NoteAnchor {
     'chapterId': chapterId,
     'chapterTitle': chapterTitle,
     'blockId': blockId,
+    'subBlockId': subBlockId,
     'page': page,
     'fingerprint': fingerprint,
   };
@@ -62,6 +64,7 @@ class NoteAnchor {
     chapterId: json['chapterId'] as String?,
     chapterTitle: json['chapterTitle'] as String?,
     blockId: json['blockId'] as String?,
+    subBlockId: json['subBlockId'] as String?,
     page: json['page'] as int?,
     fingerprint: json['fingerprint'] as String?,
   );
@@ -74,6 +77,7 @@ class NoteAnchor {
     chapterId: chapterId,
     chapterTitle: chapterTitle,
     blockId: id,
+    subBlockId: subBlockId,
     revision: revision,
     fingerprint: fingerprint,
   );

@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:book_store/data/local/tables.dart';
+import 'package:book_store/features/catalog/domain/book_category.dart';
 
 /// Owns the schema and ordered migrations for the local database.
 class DatabaseSchema {
@@ -7,6 +8,7 @@ class DatabaseSchema {
     await _createSettingsTables(db);
     await _createContentTables(db);
     await _createUserAndSyncTables(db);
+    await _createCategoryTable(db);
   }
 
   Future<void> upgrade(Database db, int oldVersion, int newVersion) async {
@@ -18,6 +20,11 @@ class DatabaseSchema {
   }
 
   Future<void> _migrateToVersion(Database db, int version) async {
+    if (version == 19) {
+      await _addColumnIfMissing(db, DbTables.localBooks, 'category_id', 'TEXT');
+      await _createCategoryTable(db);
+      return;
+    }
     if (version == 18) {
       await _addColumnIfMissing(db, DbTables.localChapters, 'text_blocks_json', 'TEXT');
       return;
@@ -333,6 +340,19 @@ class DatabaseSchema {
     }
   }
 
+  Future<void> _createCategoryTable(Database db) async {
+    await db.execute('''CREATE TABLE IF NOT EXISTS book_categories (
+      id TEXT PRIMARY KEY, name_am TEXT NOT NULL, name_ar TEXT NOT NULL,
+      name_en TEXT NOT NULL, is_system INTEGER NOT NULL, sort_order INTEGER NOT NULL
+    )''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_local_books_category ON ${DbTables.localBooks}(category_id, id)');
+    final batch = db.batch();
+    for (final category in BuiltInCategories.items) {
+      batch.insert('book_categories', category.toDb(), conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await batch.commit(noResult: true);
+  }
+
   /// System and configuration settings
   Future<void> _createSettingsTables(Database db) async {
     // General app configurations
@@ -366,6 +386,7 @@ class DatabaseSchema {
         pdf_download_version INTEGER,
         chapter_count INTEGER,
         category_name TEXT,
+        category_id TEXT,
         author_name TEXT,
         scholar_name TEXT,
         book_type TEXT NOT NULL, -- 'IMAGE', 'TEXT', or 'PDF'

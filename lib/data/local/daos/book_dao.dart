@@ -404,6 +404,7 @@ class BookDao extends _DatabaseAccess
         'pdf_path': book.pdfPath,
         'chapter_count': book.chapterCount,
         'category_name': book.categoryName,
+        'category_id': book.categoryId,
         'author_name': book.authorName,
         'scholar_name': book.scholarName,
         'book_type': book.type.dbValue,
@@ -425,6 +426,7 @@ class BookDao extends _DatabaseAccess
         'pdf_path': book.pdfPath,
         'chapter_count': book.chapterCount,
         'category_name': book.categoryName,
+        'category_id': book.categoryId,
         'author_name': book.authorName,
         'scholar_name': book.scholarName,
         'book_type': book.type.dbValue,
@@ -454,6 +456,7 @@ class BookDao extends _DatabaseAccess
             'pdf_path': book.pdfPath,
             'chapter_count': book.chapterCount,
             'category_name': book.categoryName,
+            'category_id': book.categoryId,
             'author_name': book.authorName,
             'scholar_name': book.scholarName,
             'book_type': book.type.dbValue,
@@ -577,12 +580,8 @@ class BookDao extends _DatabaseAccess
       args.add(type.dbValue);
     }
     if (category != null) {
-      if (category.startsWith('catalog:')) {
-        clauses.add('LOWER(TRIM(b.category_name)) = ?');
-        args.add(category.substring(8));
-      } else {
-        clauses.add("(b.category_name IS NULL OR TRIM(b.category_name) = '')");
-      }
+      clauses.add('b.category_id = ?');
+      args.add(category);
     }
     if (downloadedOnly) {
       clauses.add("""((b.book_type = 'PDF' AND b.pdf_local_path IS NOT NULL)
@@ -597,13 +596,6 @@ class BookDao extends _DatabaseAccess
       [...args, limit.clamp(1, 101)],
     );
     return rows.map(LocalBook.fromDb).toList();
-  }
-
-  Future<List<String?>> getCatalogCategories() async {
-    final rows = await _db.rawQuery(
-      'SELECT DISTINCT category_name FROM ${DbTables.localBooks} ORDER BY category_name COLLATE NOCASE',
-    );
-    return [for (final row in rows) row['category_name'] as String?];
   }
 
   /// One aggregate query for collection cards, including books without chapters.

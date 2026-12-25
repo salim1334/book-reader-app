@@ -1,5 +1,6 @@
 import 'package:book_store/core/controllers/audio_controller.dart';
 import 'package:book_store/features/catalog/application/catalog_service.dart';
+import 'package:book_store/features/catalog/application/category_catalog.dart';
 import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
 import 'package:book_store/data/remote/book_remote_source.dart';
@@ -39,6 +40,7 @@ abstract final class AppBinding {
 
   /// Asynchronous initializations that run behind the splash screen.
   static Future<void> asyncInit() async {
+    await Get.putAsync<CategoryCatalog>(() => CategoryCatalog().init(), permanent: true);
     Get.put(ReadingProgressService(), permanent: true);
     Get.put(FavoritesController(Get.find<BookRepository>()), permanent: true);
     await Get.find<NotificationService>().init();

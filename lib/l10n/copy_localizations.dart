@@ -100,6 +100,72 @@ abstract class CopyLocalizations {
     Locale('en'),
   ];
 
+  /// No description provided for @copyRichChapterOutline.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapter outline'**
+  String get copyRichChapterOutline;
+
+  /// No description provided for @copyRichNoHeadings.
+  ///
+  /// In en, this message translates to:
+  /// **'No headings in this chapter'**
+  String get copyRichNoHeadings;
+
+  /// No description provided for @copyRichBlockNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Block notes'**
+  String get copyRichBlockNotes;
+
+  /// No description provided for @copyRichPageNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Page notes'**
+  String get copyRichPageNotes;
+
+  /// No description provided for @copyRichFootnote.
+  ///
+  /// In en, this message translates to:
+  /// **'Footnote'**
+  String get copyRichFootnote;
+
+  /// No description provided for @copyRichClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get copyRichClose;
+
+  /// No description provided for @copyRichLinkFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open link.'**
+  String get copyRichLinkFailed;
+
+  /// No description provided for @copyRichImageUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Image unavailable'**
+  String get copyRichImageUnavailable;
+
+  /// No description provided for @copyRichNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get copyRichNote;
+
+  /// No description provided for @copyRichTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip'**
+  String get copyRichTip;
+
+  /// No description provided for @copyRichWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Warning'**
+  String get copyRichWarning;
+
   /// No description provided for @copyImageNoteType.
   ///
   /// In en, this message translates to:

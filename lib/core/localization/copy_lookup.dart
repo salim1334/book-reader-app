@@ -2,6 +2,17 @@
 import 'package:book_store/l10n/copy_localizations.dart';
 
 String? localizedCopy(CopyLocalizations copy, String english) => switch (english) {
+    "Chapter outline" => copy.copyRichChapterOutline,
+    "No headings in this chapter" => copy.copyRichNoHeadings,
+    "Block notes" => copy.copyRichBlockNotes,
+    "Page notes" => copy.copyRichPageNotes,
+    "Footnote" => copy.copyRichFootnote,
+    "Close" => copy.copyRichClose,
+    "Could not open link." => copy.copyRichLinkFailed,
+    "Image unavailable" => copy.copyRichImageUnavailable,
+    "Note" => copy.copyRichNote,
+    "Tip" => copy.copyRichTip,
+    "Warning" => copy.copyRichWarning,
     "Image notes" => copy.copyImageNoteType,
     "Note deleted" => copy.copyLocalNote37,
     "Note privacy" => copy.copyNotePrivacyExtra0,

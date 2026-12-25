@@ -1,7 +1,10 @@
 import 'package:book_store/core/constants/app_texts.dart';
+import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/text_reader_controller.dart';
+import 'package:book_store/features/chapter_reader/domain/rich_document.dart';
+import 'package:book_store/features/chapter_reader/widgets/rich_page_view.dart';
 import 'package:book_store/features/notes/domain/note_anchors.dart';
 import 'package:book_store/features/notes/presentation/note_button.dart';
 import 'package:flutter/material.dart';
@@ -26,10 +29,14 @@ class TextReader extends GetView<TextReaderController> {
       final baseStyle = Theme.of(context).textTheme.bodyLarge;
       final scaledStyle = baseStyle?.copyWith(
         fontSize: (baseStyle.fontSize ?? 16.0) * scale,
-      );
+        height: 1.65,
+      ) ?? TextStyle(fontSize: 16 * scale, height: 1.65);
+
+      final blocks = controller.chapterReader.chapter.textBlocks;
+      final hasRich = blocks?.any((block) => block.documentJson != null) ?? false;
 
       // Build content items
-      final items = _buildItems(
+      final items = hasRich ? <Widget>[] : _buildItems(
         context: context,
         segments: segments,
         blocks: controller.chapterReader.chapter.textBlocks,
@@ -48,7 +55,38 @@ class TextReader extends GetView<TextReaderController> {
       //     : const EdgeInsets.all(20);
 
       // IMPORTANT: ONE scrollable instance only
-      final Widget scrollable = isSegmented
+      final Widget scrollable = hasRich
+          ? ListView.builder(
+              controller: controller.scrollController,
+              padding: const EdgeInsets.all(20),
+              itemCount: blocks!.length,
+              itemBuilder: (context, index) {
+                final page = blocks[index];
+                final doc = parseRichDocument(page.documentJson);
+                final key = index < controller.segmentKeys.length ? controller.segmentKeys[index] : null;
+                if (doc == null) {
+                  return _buildPageBlock(block: page, content: page.content,
+                    isLast: index == blocks.length - 1, baseStyle: scaledStyle,
+                    scale: scale, theme: Theme.of(context), key: key);
+                }
+                return Container(
+                  key: key,
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    RichPageView(
+                      root: doc, page: page, baseStyle: scaledStyle,
+                      keyForBlock: (id) => controller.keyForBlock(page.id, id),
+                    ),
+                    Align(alignment: AlignmentDirectional.centerEnd, child: NoteButton(
+                      compact: true, tooltip: UiCopy.text(context, 'Page notes'),
+                      anchor: textNoteAnchor(controller.chapterReader.book,
+                        controller.chapterReader.chapter, page),
+                    )),
+                  ]),
+                );
+              },
+            )
+          : isSegmented
           ? SingleChildScrollView(
               controller: controller.scrollController,
               padding: EdgeInsets.all(20),
@@ -106,7 +144,7 @@ class TextReader extends GetView<TextReaderController> {
             Expanded(child: readerContent),
 
             // Hide only the indicator, not the scrollable
-            _buildPageIndicator(context, items.length),
+            _buildPageIndicator(context, hasRich ? blocks!.length : items.length),
           ],
         ),
       );
@@ -262,7 +300,11 @@ class TextReader extends GetView<TextReaderController> {
       builder: (context, child) {
         final scroll = controller.scrollController;
 
-        if (!scroll.hasClients || !scroll.position.hasViewportDimension) {
+        // Rotation can briefly detach or reattach the scrollable. `position`
+        // requires exactly one attached position.
+        if (scroll.positions.length != 1 ||
+            !scroll.position.hasViewportDimension ||
+            !scroll.position.hasContentDimensions) {
           return const SizedBox.shrink();
         }
 

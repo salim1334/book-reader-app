@@ -83,6 +83,7 @@ class RemoteTextPage {
     required this.version,
     this.audioStartTime,
     this.audioEndTime,
+    this.documentJson,
   });
 
   final String id;
@@ -92,6 +93,7 @@ class RemoteTextPage {
   final int version;
   final double? audioStartTime;
   final double? audioEndTime;
+  final Map<String, dynamic>? documentJson;
 
   factory RemoteTextPage.fromJson(Map<String, dynamic> json) {
     return RemoteTextPage(
@@ -102,6 +104,9 @@ class RemoteTextPage {
       version: (json['version'] as num?)?.toInt() ?? 0,
       audioStartTime: (json['audioStartTime'] as num?)?.toDouble(),
       audioEndTime: (json['audioEndTime'] as num?)?.toDouble(),
+      documentJson: json['documentJson'] is Map
+          ? Map<String, dynamic>.from(json['documentJson'] as Map)
+          : null,
     );
   }
 }

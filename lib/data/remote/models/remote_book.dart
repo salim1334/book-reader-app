@@ -13,6 +13,8 @@ class RemoteBook {
     this.chapters = const [],
     this.chaptersCount,
     this.categoryName,
+    this.categoryId,
+    this.hasCategoryId = false,
     this.scholarName,
     this.status,
     this.published,
@@ -32,6 +34,8 @@ class RemoteBook {
   final List<RemoteChapterSummary> chapters;
   final int? chaptersCount;
   final String? categoryName;
+  final String? categoryId;
+  final bool hasCategoryId;
   final String? scholarName;
   final String? status;
   final bool? published;
@@ -65,7 +69,7 @@ class RemoteBook {
     final categoryName =
         json['categoryName'] ??
         (category is Map
-            ? category['name']
+            ? category['nameEn'] ?? category['name']
             : category is String
             ? category
             : null);
@@ -105,6 +109,8 @@ class RemoteBook {
           (json['chaptersCount'] as num?)?.toInt() ??
           (json['chapters'] is List ? parsedChapters.length : null),
       categoryName: categoryName?.toString(),
+      categoryId: json['categoryId']?.toString(),
+      hasCategoryId: json.containsKey('categoryId'),
       scholarName: scholarName?.toString(),
       status: json['status']?.toString(),
       published: json['published'] as bool? ?? json['isPublished'] as bool?,

@@ -216,6 +216,7 @@ class _ReaderAudioPartsState extends State<ReaderAudioParts> {
     if (widget.tracks.isEmpty) return const SizedBox.shrink();
     final index = widget.tracks.indexWhere((t) => t.id == _resumeId);
     final colors = Theme.of(context).colorScheme;
+    final compact = MediaQuery.orientationOf(context) == Orientation.landscape;
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: Column(
@@ -223,7 +224,7 @@ class _ReaderAudioPartsState extends State<ReaderAudioParts> {
         children: [
           if (widget.showActions)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 0 : 6),
               child: Row(
                 children: [
                   Icon(
@@ -239,6 +240,10 @@ class _ReaderAudioPartsState extends State<ReaderAudioParts> {
                     ),
                   ),
                   FilledButton.tonalIcon(
+                    style: compact ? FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ) : null,
                     onPressed: () => _play(0),
                     icon: const Icon(Icons.play_arrow_rounded, size: 20),
                     label: Text(UiCopy.text(context, 'Play audio')),
@@ -260,6 +265,7 @@ class _ReaderAudioPartsState extends State<ReaderAudioParts> {
               if (audio.isPlaying.value) return const SizedBox.shrink();
               return AudioResumeBanner(
                 time: _time,
+                compact: compact,
                 trackTitle: widget.tracks[index].title,
                 onResume: () => _play(index),
                 onRestart: () => _play(index, restart: true),

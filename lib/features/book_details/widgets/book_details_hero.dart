@@ -1,6 +1,8 @@
 import 'dart:ui';
 
 import 'package:book_store/common/widgets/cover_image.dart';
+import 'package:book_store/common/widgets/book_card_metadata.dart';
+import 'package:get/get.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/utils/asset_url.dart';
 import 'package:book_store/core/widgets/design/status_pill.dart';
@@ -28,7 +30,6 @@ class _BookDetailsHeroState extends State<BookDetailsHero> {
         ? book.scholarName!.trim()
         : book.authorName?.trim();
     final description = book.description?.trim() ?? '';
-    final category = book.categoryName?.trim() ?? '';
     final (format, formatIcon) = switch (book.type) {
       LocalBookType.pdf => ('PDF', Icons.picture_as_pdf_outlined),
       LocalBookType.text => ('Text', Icons.text_snippet_outlined),
@@ -103,8 +104,10 @@ class _BookDetailsHeroState extends State<BookDetailsHero> {
                     label: UiCopy.text(context, format),
                     icon: formatIcon,
                   ),
-                  if (category.isNotEmpty)
-                    StatusPill(label: category, icon: Icons.category_outlined),
+                  Obx(() => StatusPill(
+                    label: BookCardMetadata.category(context, book),
+                    icon: Icons.category_outlined,
+                  )),
                 ],
               ),
               const SizedBox(height: 10),

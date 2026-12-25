@@ -1,5 +1,6 @@
 import 'package:book_store/core/logging/app_log.dart';
 import 'package:book_store/core/config/app_config.dart';
+import 'package:book_store/features/chapter_reader/domain/rich_document.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,6 +18,7 @@ import 'package:book_store/data/remote/download_manager.dart';
 import 'package:book_store/data/remote/models/remote_book.dart';
 import 'package:book_store/data/remote/models/remote_chapter.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
+import 'package:book_store/features/catalog/application/category_catalog.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -462,6 +464,12 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     await _ensureDb();
     syncState.value = SyncState.syncing;
     try {
+      try {
+        await Get.find<CategoryCatalog>().refresh();
+      } catch (error) {
+        // Older servers and offline failures must not block book metadata sync.
+        AppLog.error('category_catalog_refresh_failed', error);
+      }
       await _catalogSync.refresh();
     } finally {
       syncState.value = SyncState.idle;
@@ -809,10 +817,11 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       } else if (pages.any((page) => page.imagePath.trim().isEmpty)) {
         throw const FormatException('Image chapter contains an invalid page');
       }
-      await _persistTextContent(chapter);
-      if (cancelToken.isCancelled) return;
+      final textAssetPaths = <String, String>{};
       final totalAssets =
-          (chapter.pages?.length ?? 0) + (chapter.audios?.length ?? 0);
+          (chapter.pages?.length ?? 0) + (chapter.audios?.length ?? 0) +
+          {for (final page in chapter.texts ?? const <RemoteTextPage>[])
+            ...managedImageSources(page.documentJson)}.length;
       var completedAssets = 0;
       void report() {
         final progress = totalAssets == 0 ? 0.5 : completedAssets / totalAssets;
@@ -823,12 +832,15 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       report();
       final currentPaths = await _downloadMedia(
         chapter,
+        textAssetPaths: textAssetPaths,
         onAssetComplete: () {
           completedAssets++;
           report();
         },
         cancelToken: cancelToken,
       );
+      if (cancelToken.isCancelled) return;
+      await _persistTextContent(chapter, textAssetPaths);
       if (cancelToken.isCancelled) return;
       for (final asset in previousAssets) {
         final path = asset['file_path'] as String?;
@@ -997,7 +1009,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     await _dao!.updateBookCover(bookId, localPath);
   }
 
-  Future<void> _persistTextContent(RemoteChapter chapter) async {
+  Future<void> _persistTextContent(RemoteChapter chapter, Map<String, String> assetPaths) async {
     if (chapter.texts == null) return;
 
     final contentText = chapter.texts!.map((t) => t.content).join('\n\n');
@@ -1023,7 +1035,11 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
       contentSegmentsJson: segmentsJson,
       textBlocksJson: jsonEncode([
         for (final text in chapter.texts!)
-          TextBlock(id: text.id, content: text.content, version: text.version).toJson(),
+          TextBlock(id: text.id, content: text.content, version: text.version,
+            documentJson: text.documentJson, assetPaths: {
+              for (final src in managedImageSources(text.documentJson))
+                if (assetPaths.containsKey(src)) src: assetPaths[src]!,
+            }).toJson(),
       ]),
     );
   }
@@ -1035,7 +1051,7 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
     final remote = await _chapterRemoteSource.fetchPages(local.id);
     final blocks = remote.texts;
     if (remote.bookId != local.bookId || remote.version != local.version ||
-        blocks == null || blocks.isEmpty || blocks.any((b) => b.id.isEmpty) ||
+        blocks == null || blocks.isEmpty || blocks.any((b) => b.id.isEmpty || b.documentJson != null) ||
         blocks.map((b) => b.content).join('\n\n') != local.contentText) {
       return;
     }
@@ -1051,11 +1067,29 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
 
   Future<Set<String>> _downloadMedia(
     RemoteChapter chapter, {
+    required Map<String, String> textAssetPaths,
     void Function()? onAssetComplete,
     CancelToken? cancelToken,
   }) async {
     final bookId = chapter.bookId;
     final paths = <String>{};
+
+    for (final page in chapter.texts ?? const <RemoteTextPage>[]) {
+      for (final source in managedImageSources(page.documentJson)) {
+        if (textAssetPaths.containsKey(source)) continue;
+        final localPath = await _downloadTracked(
+          key: 'chapter:${chapter.id}', assetType: 'text_images',
+          bookId: bookId, chapterId: chapter.id, remotePath: source,
+          cancelToken: cancelToken,
+        );
+        textAssetPaths[source] = localPath;
+        paths.add(localPath);
+        await _dao!.insertDownloadedAsset(
+          chapterId: chapter.id, assetType: 'TEXT_IMAGE', filePath: localPath,
+        );
+        onAssetComplete?.call();
+      }
+    }
 
     if (chapter.pages != null) {
       for (final page in chapter.pages!) {

@@ -27,6 +27,7 @@ class ChapterReaderController extends GetxController {
   late int initialPageIndex;
   late int initialPositionMs;
   String? initialBlockId;
+  String? initialSubBlockId;
 
   final chapterTitle = ''.obs;
   final bookType = LocalBookType.text.obs;
@@ -54,6 +55,7 @@ class ChapterReaderController extends GetxController {
     initialPageIndex = args.initialPageIndex;
     initialPositionMs = args.initialPositionMs;
     initialBlockId = args.initialBlockId;
+    initialSubBlockId = args.initialSubBlockId;
     chapterTitle.value = chapter.title;
     bookType.value = book.type;
     chapterKey.value = UniqueKey();
@@ -214,6 +216,7 @@ class ChapterReaderController extends GetxController {
   Future<void> loadChapter(LocalChapter newChapter) async {
     chapter = newChapter;
     initialBlockId = null;
+    initialSubBlockId = null;
     _reconcileNotes();
     _refreshLegacyText();
     await loadAudioTracks();

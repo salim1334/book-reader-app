@@ -7,7 +7,7 @@ import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/data/repositories/settings_repository.dart';
 import 'package:book_store/features/book_details/presentation/arguments/book_details_args.dart';
 import 'package:book_store/features/catalog/application/catalog_browser.dart';
-import 'package:book_store/features/catalog/domain/catalog_categories.dart';
+import 'package:book_store/features/catalog/application/category_catalog.dart';
 import 'package:book_store/routes/app_routes.dart';
 import 'package:dio/dio.dart';
 import 'package:get/get.dart';
@@ -21,7 +21,10 @@ class CatalogService extends GetxService {
 
   late final CatalogBrowser homeBrowser = createBrowser();
   RxList<LocalBook> get books => homeBrowser.books;
-  final categoryLabels = <String, String>{}.obs;
+  Map<String, String> categoryLabelsFor(String languageCode) => {
+    for (final category in Get.find<CategoryCatalog>().categories.values)
+      category.id: category.label(languageCode),
+  };
   final revision = 0.obs;
   final downloadedBooks = <String, bool>{}.obs;
   final bookProgress = <String, double>{}.obs;
@@ -58,35 +61,10 @@ class CatalogService extends GetxService {
     });
   }
 
-  Future<void> loadCategories() async {
-    final names = await repository.getCatalogCategories();
-    final labels = <String, String>{};
-    var hasUncategorized = false;
-    for (final name in names) {
-      final trimmed = name?.trim();
-      if (trimmed == null || trimmed.isEmpty) {
-        hasUncategorized = true;
-      } else {
-        labels['catalog:${trimmed.toLowerCase()}'] = trimmed;
-      }
-    }
-    if (hasUncategorized) {
-      if (CatalogCategories.showSamples) {
-        for (final name in CatalogCategories.samples) {
-          labels['sample:$name'] = name;
-        }
-      } else {
-        labels['uncategorized'] = 'Uncategorized';
-      }
-    }
-    categoryLabels.assignAll(labels);
-  }
-
   Future<List<LocalBook>> refresh({required bool offlineOnly}) async {
     final generation = ++_refreshGeneration;
     isLoading.value = books.isEmpty;
     try {
-      await loadCategories();
       if (generation != _refreshGeneration) return books.toList();
       await homeBrowser.setDownloadedOnly(offlineOnly);
       if (generation != _refreshGeneration) return books.toList();

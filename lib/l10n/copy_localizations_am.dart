@@ -9,6 +9,39 @@ class CopyLocalizationsAm extends CopyLocalizations {
   CopyLocalizationsAm([String locale = 'am']) : super(locale);
 
   @override
+  String get copyRichChapterOutline => 'የምዕራፍ ይዘት';
+
+  @override
+  String get copyRichNoHeadings => 'በዚህ ምዕራፍ ርዕሶች የሉም';
+
+  @override
+  String get copyRichBlockNotes => 'የአንቀጽ ማስታወሻዎች';
+
+  @override
+  String get copyRichPageNotes => 'የገጽ ማስታወሻዎች';
+
+  @override
+  String get copyRichFootnote => 'የግርጌ ማስታወሻ';
+
+  @override
+  String get copyRichClose => 'ዝጋ';
+
+  @override
+  String get copyRichLinkFailed => 'አገናኙን መክፈት አልተቻለም።';
+
+  @override
+  String get copyRichImageUnavailable => 'ምስሉ አይገኝም';
+
+  @override
+  String get copyRichNote => 'ማስታወሻ';
+
+  @override
+  String get copyRichTip => 'ጠቃሚ ምክር';
+
+  @override
+  String get copyRichWarning => 'ማስጠንቀቂያ';
+
+  @override
   String get copyImageNoteType => 'የምስል ማስታወሻዎች';
 
   @override

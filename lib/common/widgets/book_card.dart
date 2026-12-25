@@ -5,6 +5,7 @@ import 'package:book_store/core/widgets/design/status_pill.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 
 class BookCard extends StatelessWidget {
   const BookCard({
@@ -96,9 +97,9 @@ class BookCard extends StatelessWidget {
                               book.chapterCount,
                             ),
                           ),
-                          StatusPill(
+                          Obx(() => StatusPill(
                             label: BookCardMetadata.category(context, book),
-                          ),
+                          )),
                         ],
                       ),
                       if (isDownloaded && progressPercent > 0) ...[

@@ -52,7 +52,8 @@ class CatalogMetadataStore {
               book.pdfPath ??
               (book.type.toUpperCase() == 'PDF' ? old?.pdfPath : null),
           chapterCount: book.chaptersCount ?? old?.chapterCount,
-          categoryName: book.categoryName ?? old?.categoryName,
+          categoryName: book.hasCategoryId ? book.categoryName : book.categoryName ?? old?.categoryName,
+          categoryId: book.hasCategoryId ? book.categoryId : old?.categoryId,
           authorName: book.author.name.isEmpty
               ? old?.authorName
               : book.author.name,
@@ -92,6 +93,7 @@ class CatalogMetadataStore {
         description: book.description,
         chapterCount: book.chaptersCount,
         categoryName: book.categoryName,
+        categoryId: book.categoryId,
         authorName: book.author.name.isEmpty ? null : book.author.name,
         scholarName: book.scholarName,
         // When a caller is going to download the cover (e.g. downloadBook),
@@ -129,7 +131,8 @@ class CatalogMetadataStore {
         title: book.title,
         description: book.description,
         chapterCount: book.chaptersCount ?? existing.chapterCount,
-        categoryName: book.categoryName ?? existing.categoryName,
+        categoryName: book.hasCategoryId ? book.categoryName : book.categoryName ?? existing.categoryName,
+        categoryId: book.hasCategoryId ? book.categoryId : existing.categoryId,
         authorName: book.author.name.isEmpty
             ? existing.authorName
             : book.author.name,

@@ -9,6 +9,39 @@ class CopyLocalizationsEn extends CopyLocalizations {
   CopyLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get copyRichChapterOutline => 'Chapter outline';
+
+  @override
+  String get copyRichNoHeadings => 'No headings in this chapter';
+
+  @override
+  String get copyRichBlockNotes => 'Block notes';
+
+  @override
+  String get copyRichPageNotes => 'Page notes';
+
+  @override
+  String get copyRichFootnote => 'Footnote';
+
+  @override
+  String get copyRichClose => 'Close';
+
+  @override
+  String get copyRichLinkFailed => 'Could not open link.';
+
+  @override
+  String get copyRichImageUnavailable => 'Image unavailable';
+
+  @override
+  String get copyRichNote => 'Note';
+
+  @override
+  String get copyRichTip => 'Tip';
+
+  @override
+  String get copyRichWarning => 'Warning';
+
+  @override
   String get copyImageNoteType => 'Image notes';
 
   @override

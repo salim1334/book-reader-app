@@ -10,6 +10,7 @@ import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/features/home/controllers/home_controller.dart';
 import 'package:book_store/features/home/widgets/continue_reading_card.dart';
 import 'package:book_store/features/home/widgets/home_empty_state.dart';
+import 'package:book_store/features/catalog/application/category_catalog.dart';
 import 'package:book_store/features/home/widgets/more_books_banner.dart';
 import 'package:book_store/core/widgets/design/section_heading.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
@@ -30,11 +31,20 @@ class _HomeScreenState extends State<HomeScreen> {
   final _scroll = ScrollController();
   String? _category;
   double _categoryOffset = 0;
+  Worker? _categoryWorker;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_loadMore);
+    _categoryWorker = ever(Get.find<CategoryCatalog>().categories, (_) {
+      if (mounted && _category != null &&
+          !Get.find<CategoryCatalog>().categories.containsKey(_category)) {
+        setState(() => _category = null);
+        unawaited(controller.catalog.setHomeCategory(null));
+        notifyCategoryRemoved(context);
+      }
+    });
   }
 
   void _loadMore() {
@@ -45,6 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _categoryWorker?.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -77,21 +88,11 @@ class _HomeScreenState extends State<HomeScreen> {
               onRetry: controller.checkForBooks,
             );
           }
-          if (controller.books.isEmpty && _category == null) {
-            return RefreshIndicator(
-              onRefresh: controller.checkForBooks,
-              child: HomeEmptyState(
-                isChecking: controller.isCheckingForBooks.value,
-                onCheckForBooks: controller.checkForBooks,
-              ),
-            );
-          }
-
           final showBanner = controller.showMoreBooksHint.value;
           final books = controller.books.toList();
           final browser = controller.catalog.homeBrowser;
-          final labels = Map<String, String>.of(
-            controller.catalog.categoryLabels,
+          final labels = controller.catalog.categoryLabelsFor(
+            Localizations.localeOf(context).languageCode,
           );
 
           return RefreshIndicator(
@@ -232,7 +233,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   },
                 ),
                 // Books List
-                if (books.isEmpty)
+                if (books.isEmpty && _category == null)
+                  SliverToBoxAdapter(
+                    child: HomeEmptyState(
+                      isChecking: controller.isCheckingForBooks.value,
+                      onCheckForBooks: controller.checkForBooks,
+                    ),
+                  )
+                else if (books.isEmpty)
                   SliverToBoxAdapter(
                     child: FeatureEmptyState(
                       icon: Icons.category_outlined,

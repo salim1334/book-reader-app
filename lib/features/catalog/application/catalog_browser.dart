@@ -1,6 +1,5 @@
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
-import 'package:book_store/features/catalog/domain/catalog_categories.dart';
 import 'package:get/get.dart';
 
 /// Independent, bounded browsing state for one collection view.
@@ -86,13 +85,7 @@ class CatalogBrowser {
         more = rows.length == count;
         if (rows.isEmpty) break;
         cursor = rows.last.id;
-        found.addAll(
-          rows.where(
-            (book) =>
-                _category == null ||
-                CatalogCategories.keyFor(book) == _category,
-          ),
-        );
+        found.addAll(rows);
       }
       final stats = await repository.getCatalogStats(
         ids: found.map((b) => b.id).toSet(),

@@ -146,8 +146,7 @@ class NoteLocationActions {
     if (anchor.kind == NoteKind.text &&
         !(chapter.textBlocks ?? const <TextBlock>[]).any(
           (b) =>
-              b.id == anchor.blockId &&
-              blockFingerprint(b.content) == anchor.fingerprint,
+              matchesTextAnchor(b, anchor),
         )) {
       unavailable(context);
       return;
@@ -158,6 +157,7 @@ class NoteLocationActions {
         book: book,
         chapter: chapter,
         initialBlockId: anchor.blockId,
+        initialSubBlockId: anchor.subBlockId,
       ),
     );
   }

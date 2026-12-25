@@ -12,10 +12,12 @@ import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/widgets/design/feature_empty_state.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/core/widgets/reader_audio_parts.dart';
+import 'package:book_store/core/widgets/app_shell.dart';
 import 'package:book_store/data/remote/download_manager.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdfx/pdfx.dart';
@@ -61,6 +63,15 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   Future<void> _writes = Future<void>.value();
   late int _page = widget.initialPage < 1 ? 1 : widget.initialPage;
   String? _error;
+  bool _immersive = false;
+
+  void _toggleImmersive() {
+    setState(() => _immersive = !_immersive);
+    unawaited(_immersive
+        ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky)
+        : SystemChrome.setEnabledSystemUIMode(
+            SystemUiMode.edgeToEdge, overlays: SystemUiOverlay.values));
+  }
 
   @override
   void initState() {
@@ -221,6 +232,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
 
   @override
   void dispose() {
+    if (_immersive) {
+      unawaited(SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.edgeToEdge, overlays: SystemUiOverlay.values,
+      ));
+    }
     WidgetsBinding.instance.removeObserver(this);
     _savePage();
     _cancelToken.cancel();
@@ -239,8 +255,9 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    return NotesScope(bookId: widget.bookId, child: Scaffold(
-      appBar: AppBar(
+    return AppShell(readerPlayer: true, hidePlayer: _immersive,
+      child: NotesScope(bookId: widget.bookId, child: Scaffold(
+      appBar: _immersive ? null : AppBar(
         title: Text(
           _title ?? UiCopy.text(context, 'Read PDF'),
           maxLines: 1,
@@ -253,6 +270,12 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
             TextButton(
               onPressed: _goToPage,
               child: Text('$_page / ${_document?.pagesCount ?? 0}'),
+            ),
+          if (controller != null)
+            IconButton(
+              tooltip: UiCopy.text(context, 'Full screen'),
+              onPressed: _toggleImmersive,
+              icon: const Icon(Icons.fullscreen_rounded),
             ),
         ],
       ),
@@ -274,15 +297,20 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                ReaderAudioParts(tracks: _tracks, preferLatest: true),
+                if (!_immersive)
+                  ReaderAudioParts(tracks: _tracks, preferLatest: true),
                 Expanded(
-                  child: PdfViewPinch(
-                    controller: controller,
-                    onPageChanged: _onPageChanged,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _toggleImmersive,
+                    child: PdfViewPinch(
+                      controller: controller,
+                      onPageChanged: _onPageChanged,
+                    ),
                   ),
                 ),
               ],
             ),
-    ));
+    )));
   }
 }
