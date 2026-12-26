@@ -1,5 +1,8 @@
 {
   "@@locale": "ar",
+  "copyBookUnfinishedBadge": "غير مكتمل",
+  "copyBookFinishedStatus": "مكتمل",
+  "copyBookUnfinishedStatus": "غير مكتمل",
   "copyRichChapterOutline": "مخطط الفصل",
   "copyRichNoHeadings": "لا توجد عناوين في هذا الفصل",
   "copyRichBlockNotes": "ملاحظات الفقرة",

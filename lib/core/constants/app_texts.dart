@@ -351,6 +351,7 @@ abstract final class AppTexts {
   static const String notificationChannelNewBooksDesc =
       'አዲስ ለታተሙ መጽሐፍት የሚላኩ ማሳወቂያዎች።';
   static const String notificationNewBookTitle = 'አዲስ መጽሐፍ ተጭኗል';
+  static const String notificationActionReadNow = 'Read Now';
   static String notificationNewBookBody(String title) =>
       '"$title" ወደ መጽሐፍት ዝርዝር ተጨምሯል።';
   static const String notificationChannelUpdates = 'ማሻሻያዎች';
@@ -359,5 +360,8 @@ abstract final class AppTexts {
   static const String notificationUpdateTitle = 'ይዘቱ ተሻሽሏል';
   static String notificationUpdateBody(String title) =>
       '"$title" ተሻሽሏል።';
+  static String notificationGroupedUpdateTitle(int count) =>
+      '$count መጽሐፍት ተሻሽለዋል';
+  static const String notificationGroupedUpdateSummary = 'ለማንበብ ይንኩ';
   static const String audioServiceChannelName = 'የድምጽ ማጫወቻ';
 }

@@ -3,9 +3,16 @@ import 'package:book_store/data/remote/models/remote_book.dart';
 
 /// Owns catalog refreshes. Concurrent requests share one refresh.
 class CatalogSyncService {
-  CatalogSyncService(this._source, this._save);
+  CatalogSyncService(
+    this._source,
+    this._save, {
+    this.onRefreshStarted,
+    this.onRefreshCompleted,
+  });
   final BookRemoteSource _source;
   final Future<void> Function(List<RemoteBook>) _save;
+  final void Function()? onRefreshStarted;
+  final Future<void> Function(bool succeeded)? onRefreshCompleted;
   Future<void>? _refresh;
 
   Future<void> refresh() {
@@ -19,9 +26,16 @@ class CatalogSyncService {
   }
 
   Future<void> _refreshCatalog() async {
-    await for (final books in _source.fetchBookPages()) {
-      // Fetch details on demand; commit summaries one page at a time.
-      await _save(books);
+    onRefreshStarted?.call();
+    var succeeded = false;
+    try {
+      await for (final books in _source.fetchBookPages()) {
+        // Fetch details on demand; commit summaries one page at a time.
+        await _save(books);
+      }
+      succeeded = true;
+    } finally {
+      await onRefreshCompleted?.call(succeeded);
     }
   }
 }

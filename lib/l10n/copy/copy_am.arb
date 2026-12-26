@@ -1,5 +1,8 @@
 {
   "@@locale": "am",
+  "copyBookUnfinishedBadge": "አላለቀም",
+  "copyBookFinishedStatus": "ተጠናቀቅ",
+  "copyBookUnfinishedStatus": "ያላለቀ",
   "copyRichChapterOutline": "የምዕራፍ ይዘት",
   "copyRichNoHeadings": "በዚህ ምዕራፍ ርዕሶች የሉም",
   "copyRichBlockNotes": "የአንቀጽ ማስታወሻዎች",
@@ -73,7 +76,7 @@
   "copyChooseAudioPart3b815b27": "የድምፅ ክፍል ይምረጡ",
   "copyClearFilters240d53c9": "ማጣሪያዎችን ያጽዱ",
   "copyClosePlayer92c8c464": "ማጫወቻውን ዝጋ",
-  "copyContinueReading7734fcc8": "የተጀመሩትን ይቀጥሉ",
+  "copyContinueReading7734fcc8": "ካቆሙበት ይቀጥሉ",
   "copyCouldNotLoadFavoritescb3b0dc0": "ተወዳጆችን መጫን አልተቻለም",
   "copyCouldNotOpenThisPdfCheckTheFileOrConnection6a7208bf": "PDF መክፈት አልተቻለም። ፋይሉን ወይም ግንኙነቱን ያረጋግጡ።",
   "copyCouldNotPlayThisAudioPartc7b5c7ba": "ይህን ድምፅ ማጫወት አልተቻለም።",

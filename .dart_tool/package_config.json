@@ -692,6 +692,30 @@
       "languageVersion": "3.10"
     },
     {
+      "name": "workmanager",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/workmanager-0.9.3",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
+    },
+    {
+      "name": "workmanager_android",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/workmanager_android-0.9.3",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
+    },
+    {
+      "name": "workmanager_apple",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/workmanager_apple-0.9.6",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
+    },
+    {
+      "name": "workmanager_platform_interface",
+      "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/workmanager_platform_interface-0.9.4",
+      "packageUri": "lib/",
+      "languageVersion": "3.5"
+    },
+    {
       "name": "xdg_directories",
       "rootUri": "file:///C:/Users/WINDOWS1/AppData/Local/Pub/Cache/hosted/pub.dev/xdg_directories-1.1.0",
       "packageUri": "lib/",

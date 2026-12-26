@@ -19,6 +19,7 @@ class RemoteBook {
     this.status,
     this.published,
     this.unpublishChange,
+    this.isComplete = false,
   });
 
   final String id;
@@ -40,6 +41,7 @@ class RemoteBook {
   final String? status;
   final bool? published;
   final bool? unpublishChange;
+  final bool isComplete;
 
   bool get isPublished {
     if (published == false) return false;
@@ -63,8 +65,11 @@ class RemoteBook {
     final counts = json['_count'] as Map<String, dynamic>?;
     final author = json['author'];
     final scholar = json['explainer'] ?? json['narrator'] ?? json['scholar'];
-    final scholarName = json['scholarName'] ?? json['narratorName'] ??
-        json['explainerName'] ?? (scholar is Map ? scholar['name'] : scholar);
+    final scholarName =
+        json['scholarName'] ??
+        json['narratorName'] ??
+        json['explainerName'] ??
+        (scholar is Map ? scholar['name'] : scholar);
     final category = json['category'];
     final categoryName =
         json['categoryName'] ??
@@ -116,6 +121,7 @@ class RemoteBook {
       published: json['published'] as bool? ?? json['isPublished'] as bool?,
       unpublishChange:
           json['unpublish_change'] as bool? ?? json['unpublishChange'] as bool?,
+      isComplete: json['isComplete'] as bool? ?? false,
     );
   }
 }

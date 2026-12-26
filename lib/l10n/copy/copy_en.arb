@@ -1,5 +1,8 @@
 {
   "@@locale": "en",
+  "copyBookUnfinishedBadge": "Not finished",
+  "copyBookFinishedStatus": "Finished",
+  "copyBookUnfinishedStatus": "Unfinished",
   "copyRichChapterOutline": "Chapter outline",
   "copyRichNoHeadings": "No headings in this chapter",
   "copyRichBlockNotes": "Block notes",

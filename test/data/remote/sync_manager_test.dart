@@ -130,10 +130,19 @@ void main() {
     when(() => dao.incrementRetryCount(any())).thenAnswer((_) async {});
 
     when(
-      () => notificationService.showNewBookNotification(any()),
+      () => notificationService.showNewBookNotification(
+        any(),
+        bookId: any(named: 'bookId'),
+      ),
     ).thenAnswer((_) async {});
     when(
-      () => notificationService.showUpdateNotification(any()),
+      () => notificationService.showUpdateNotification(
+        any(),
+        bookId: any(named: 'bookId'),
+      ),
+    ).thenAnswer((_) async {});
+    when(
+      () => notificationService.cancelGroupedNotificationsForBook(any()),
     ).thenAnswer((_) async {});
   });
 
@@ -181,7 +190,10 @@ void main() {
       await syncManager.syncCatalog();
 
       verify(
-        () => notificationService.showNewBookNotification('New Book'),
+        () => notificationService.showNewBookNotification(
+          'New Book',
+          bookId: 'b1',
+        ),
       ).called(1);
     });
   });

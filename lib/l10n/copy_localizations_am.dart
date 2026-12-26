@@ -234,7 +234,7 @@ class CopyLocalizationsAm extends CopyLocalizations {
   String get copyClosePlayer92c8c464 => 'ማጫወቻውን ዝጋ';
 
   @override
-  String get copyContinueReading7734fcc8 => 'የተጀመሩትን ይቀጥሉ';
+  String get copyContinueReading7734fcc8 => 'ካቆሙበት ይቀጥሉ';
 
   @override
   String get copyCouldNotLoadFavoritescb3b0dc0 => 'ተወዳጆችን መጫን አልተቻለም';
@@ -704,4 +704,13 @@ class CopyLocalizationsAm extends CopyLocalizations {
 
   @override
   String get copyUncategorized => '??? ????';
+
+  @override
+  String get copyBookUnfinishedBadge => 'አላለቀም';
+
+  @override
+  String get copyBookFinishedStatus => 'ተጠናቀቅ';
+
+  @override
+  String get copyBookUnfinishedStatus => 'ያላለቀ';
 }

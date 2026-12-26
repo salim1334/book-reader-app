@@ -362,6 +362,51 @@ class BookDetailsScreen extends GetView<BookDetailsController> {
                   );
                 }),
               ],
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Divider(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                      ),
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Semantics(
+                            label: UiCopy.text(
+                              context,
+                              book.isComplete ? 'Finished' : 'Unfinished',
+                            ),
+                            child: Text(
+                              UiCopy.text(
+                                context,
+                                book.isComplete ? 'Finished' : 'Unfinished',
+                              ),
+                              textAlign: TextAlign.center,
+                              softWrap: true,
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Divider(
+                          color: Theme.of(context).colorScheme.outlineVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         );

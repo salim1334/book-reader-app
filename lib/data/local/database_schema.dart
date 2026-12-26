@@ -20,13 +20,27 @@ class DatabaseSchema {
   }
 
   Future<void> _migrateToVersion(Database db, int version) async {
+    if (version == 20) {
+      await _addColumnIfMissing(
+        db,
+        DbTables.localBooks,
+        'is_complete',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
+      return;
+    }
     if (version == 19) {
       await _addColumnIfMissing(db, DbTables.localBooks, 'category_id', 'TEXT');
       await _createCategoryTable(db);
       return;
     }
     if (version == 18) {
-      await _addColumnIfMissing(db, DbTables.localChapters, 'text_blocks_json', 'TEXT');
+      await _addColumnIfMissing(
+        db,
+        DbTables.localChapters,
+        'text_blocks_json',
+        'TEXT',
+      );
       return;
     }
     if (version == 17) {
@@ -345,10 +359,16 @@ class DatabaseSchema {
       id TEXT PRIMARY KEY, name_am TEXT NOT NULL, name_ar TEXT NOT NULL,
       name_en TEXT NOT NULL, is_system INTEGER NOT NULL, sort_order INTEGER NOT NULL
     )''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_local_books_category ON ${DbTables.localBooks}(category_id, id)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_books_category ON ${DbTables.localBooks}(category_id, id)',
+    );
     final batch = db.batch();
     for (final category in BuiltInCategories.items) {
-      batch.insert('book_categories', category.toDb(), conflictAlgorithm: ConflictAlgorithm.ignore);
+      batch.insert(
+        'book_categories',
+        category.toDb(),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
     await batch.commit(noResult: true);
   }
@@ -392,7 +412,8 @@ class DatabaseSchema {
         book_type TEXT NOT NULL, -- 'IMAGE', 'TEXT', or 'PDF'
         swipe_direction TEXT NOT NULL DEFAULT 'RTL', -- 'RTL' or 'LTR'
         version INTEGER NOT NULL,
-        is_favorite INTEGER NOT NULL DEFAULT 0
+        is_favorite INTEGER NOT NULL DEFAULT 0,
+        is_complete INTEGER NOT NULL DEFAULT 0
       )
     ''');
 

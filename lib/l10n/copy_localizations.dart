@@ -1456,6 +1456,12 @@ abstract class CopyLocalizations {
   /// In en, this message translates to:
   /// **'Uncategorized'**
   String get copyUncategorized;
+
+  String get copyBookUnfinishedBadge;
+
+  String get copyBookFinishedStatus;
+
+  String get copyBookUnfinishedStatus;
 }
 
 class _CopyLocalizationsDelegate

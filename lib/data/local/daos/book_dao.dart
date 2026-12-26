@@ -410,6 +410,7 @@ class BookDao extends _DatabaseAccess
         'book_type': book.type.dbValue,
         'swipe_direction': book.swipeDirection.dbValue,
         'version': book.version,
+        'is_complete': book.isComplete ? 1 : 0,
       },
       where: 'id = ?',
       whereArgs: [book.id],
@@ -431,6 +432,7 @@ class BookDao extends _DatabaseAccess
         'scholar_name': book.scholarName,
         'book_type': book.type.dbValue,
         'swipe_direction': book.swipeDirection.dbValue,
+        'is_complete': book.isComplete ? 1 : 0,
       },
       where: 'id = ?',
       whereArgs: [book.id],
@@ -461,6 +463,7 @@ class BookDao extends _DatabaseAccess
             'scholar_name': book.scholarName,
             'book_type': book.type.dbValue,
             'swipe_direction': book.swipeDirection.dbValue,
+            'is_complete': book.isComplete ? 1 : 0,
           },
           where: 'id = ?',
           whereArgs: [book.id],
@@ -534,8 +537,12 @@ class BookDao extends _DatabaseAccess
   }
 
   Future<void> saveTextBlocks(String chapterId, String blocksJson) async {
-    await _db.update(DbTables.localChapters, {'text_blocks_json': blocksJson},
-      where: 'id = ?', whereArgs: [chapterId]);
+    await _db.update(
+      DbTables.localChapters,
+      {'text_blocks_json': blocksJson},
+      where: 'id = ?',
+      whereArgs: [chapterId],
+    );
   }
 
   Future<void> markChapterDownloaded(String chapterId, bool downloaded) async {
@@ -805,14 +812,17 @@ class BookDao extends _DatabaseAccess
 
   /// Audio for a book in reading order, without loading chapter text or images.
   Future<List<Map<String, Object?>>> getBookChapterAudioAssets(String bookId) =>
-      _db.rawQuery('''
+      _db.rawQuery(
+        '''
         SELECT a.*, c.title AS chapter_title, c.sort_order AS chapter_order,
           c.version AS chapter_version
         FROM ${DbTables.downloadedAssets} a
         JOIN ${DbTables.localChapters} c ON c.id = a.chapter_id
         WHERE c.book_id = ? AND c.is_downloaded = 1 AND a.asset_type = 'AUDIO'
         ORDER BY c.sort_order ASC, c.id ASC, a.sort_order ASC, a.id ASC
-      ''', [bookId]);
+      ''',
+        [bookId],
+      );
 
   Future<void> deleteDownloadedAssets(
     String chapterId, {

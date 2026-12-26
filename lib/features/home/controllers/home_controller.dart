@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/constants/app_texts.dart';
+import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/local/services/bundled_content_seeder.dart';
@@ -167,6 +168,10 @@ class HomeController extends GetxController {
     }
     isCheckingForBooks.value = true;
     try {
+      if (Get.isRegistered<NotificationService>()) {
+        await Get.find<NotificationService>()
+            .cancelPendingGroupedNotifications();
+      }
       await _syncManager.syncCatalog();
       isOffline.value = false;
       await loadBooks(silent: true);

@@ -1,6 +1,7 @@
 import 'package:book_store/common/widgets/cover_image.dart';
 import 'package:book_store/common/widgets/book_card_metadata.dart';
 import 'package:book_store/common/widgets/book_download_controls.dart';
+import 'package:book_store/common/widgets/unfinished_book_badge.dart';
 import 'package:book_store/common/widgets/download_size_preview.dart';
 import 'package:book_store/core/widgets/design/status_pill.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
@@ -52,11 +53,22 @@ class BookCard extends StatelessWidget {
                   color: c.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(8),
                   clipBehavior: Clip.antiAlias,
-                  child: CoverImage(
-                    coverUrl: book.coverUrl ?? '',
-                    width: 66,
-                    aspectRatio: 2 / 3,
-                    borderRadius: 8,
+                  child: Stack(
+                    children: [
+                      CoverImage(
+                        coverUrl: book.coverUrl ?? '',
+                        width: 66,
+                        aspectRatio: 2 / 3,
+                        borderRadius: 8,
+                      ),
+                      if (!book.isComplete)
+                        const Positioned(
+                          left: 2,
+                          right: 2,
+                          bottom: 4,
+                          child: UnfinishedBookBadge(),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 14),

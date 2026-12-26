@@ -61,6 +61,7 @@ class LocalBook {
     this.swipeDirection = SwipeDirection.rtl,
     required this.version,
     this.isFavorite = false,
+    this.isComplete = false,
   });
 
   final String id;
@@ -79,6 +80,7 @@ class LocalBook {
   final SwipeDirection swipeDirection;
   final int version;
   final bool isFavorite;
+  final bool isComplete;
 
   Map<String, Object?> toDb() => {
     'id': id,
@@ -97,6 +99,7 @@ class LocalBook {
     'swipe_direction': swipeDirection.dbValue,
     'version': version,
     'is_favorite': isFavorite ? 1 : 0,
+    'is_complete': isComplete ? 1 : 0,
   };
 
   static LocalBook fromDb(Map<String, Object?> row) {
@@ -119,6 +122,7 @@ class LocalBook {
       ),
       version: (row['version'] as num?)?.toInt() ?? 0,
       isFavorite: (row['is_favorite'] as num?)?.toInt() == 1,
+      isComplete: (row['is_complete'] as num?)?.toInt() == 1,
     );
   }
 }
@@ -174,24 +178,34 @@ class TextSegment {
 }
 
 class TextBlock {
-  const TextBlock({required this.id, required this.content, required this.version,
-    this.documentJson, this.assetPaths = const {}});
+  const TextBlock({
+    required this.id,
+    required this.content,
+    required this.version,
+    this.documentJson,
+    this.assetPaths = const {},
+  });
   final String id, content;
   final int version;
   final Map<String, dynamic>? documentJson;
   final Map<String, String> assetPaths;
   Map<String, Object?> toJson() => {
-    'id': id, 'content': content, 'version': version,
+    'id': id,
+    'content': content,
+    'version': version,
     if (documentJson != null) 'documentJson': documentJson,
     if (assetPaths.isNotEmpty) 'assetPaths': assetPaths,
   };
   factory TextBlock.fromJson(Map<String, dynamic> json) => TextBlock(
-    id: json['id'] as String, content: json['content'] as String,
+    id: json['id'] as String,
+    content: json['content'] as String,
     version: (json['version'] as num?)?.toInt() ?? 0,
     documentJson: json['documentJson'] is Map
-        ? Map<String, dynamic>.from(json['documentJson'] as Map) : null,
+        ? Map<String, dynamic>.from(json['documentJson'] as Map)
+        : null,
     assetPaths: json['assetPaths'] is Map
-        ? Map<String, String>.from(json['assetPaths'] as Map) : const {},
+        ? Map<String, String>.from(json['assetPaths'] as Map)
+        : const {},
   );
 }
 
@@ -232,8 +246,9 @@ class LocalChapter {
     'content_segments_json': contentSegments == null
         ? null
         : jsonEncode(contentSegments!.map((s) => s.toJson()).toList()),
-    'text_blocks_json': textBlocks == null ? null :
-        jsonEncode(textBlocks!.map((b) => b.toJson()).toList()),
+    'text_blocks_json': textBlocks == null
+        ? null
+        : jsonEncode(textBlocks!.map((b) => b.toJson()).toList()),
     'version': version,
     'is_downloaded': isDownloaded ? 1 : 0,
     'is_favorite': isFavorite ? 1 : 0,
@@ -257,9 +272,14 @@ class LocalChapter {
       sortOrder: (row['sort_order'] as num?)?.toInt() ?? 0,
       contentText: row['content_text']?.toString(),
       contentSegments: segments,
-      textBlocks: (row['text_blocks_json'] as String?) == null ? null :
-        (jsonDecode(row['text_blocks_json'] as String) as List)
-          .map((b) => TextBlock.fromJson(Map<String, dynamic>.from(b as Map))).toList(),
+      textBlocks: (row['text_blocks_json'] as String?) == null
+          ? null
+          : (jsonDecode(row['text_blocks_json'] as String) as List)
+                .map(
+                  (b) =>
+                      TextBlock.fromJson(Map<String, dynamic>.from(b as Map)),
+                )
+                .toList(),
       version: (row['version'] as num?)?.toInt() ?? 0,
       isDownloaded: (row['is_downloaded'] as num?)?.toInt() == 1,
       isFavorite: (row['is_favorite'] as num?)?.toInt() == 1,

@@ -28,7 +28,8 @@
         "pdfx",
         "photo_view",
         "sqflite",
-        "url_launcher"
+        "url_launcher",
+        "workmanager"
       ],
       "devDependencies": [
         "flutter_lints",
@@ -80,6 +81,16 @@
         "stream_channel",
         "test_api",
         "vector_math"
+      ]
+    },
+    {
+      "name": "workmanager",
+      "version": "0.9.3",
+      "dependencies": [
+        "flutter",
+        "workmanager_android",
+        "workmanager_apple",
+        "workmanager_platform_interface"
       ]
     },
     {
@@ -438,6 +449,23 @@
       "dependencies": [
         "clock",
         "collection"
+      ]
+    },
+    {
+      "name": "workmanager_platform_interface",
+      "version": "0.9.4",
+      "dependencies": [
+        "flutter",
+        "meta",
+        "plugin_platform_interface"
+      ]
+    },
+    {
+      "name": "workmanager_android",
+      "version": "0.9.3",
+      "dependencies": [
+        "flutter",
+        "workmanager_platform_interface"
       ]
     },
     {
@@ -1089,6 +1117,14 @@
       "version": "2.2.0",
       "dependencies": [
         "path"
+      ]
+    },
+    {
+      "name": "workmanager_apple",
+      "version": "0.9.6",
+      "dependencies": [
+        "flutter",
+        "workmanager_platform_interface"
       ]
     }
   ],

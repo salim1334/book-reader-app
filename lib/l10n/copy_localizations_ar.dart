@@ -706,4 +706,13 @@ class CopyLocalizationsAr extends CopyLocalizations {
 
   @override
   String get copyUncategorized => '??? ????';
+
+  @override
+  String get copyBookUnfinishedBadge => 'غير مكتمل';
+
+  @override
+  String get copyBookFinishedStatus => 'مكتمل';
+
+  @override
+  String get copyBookUnfinishedStatus => 'غير مكتمل';
 }

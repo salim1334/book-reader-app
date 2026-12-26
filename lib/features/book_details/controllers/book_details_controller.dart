@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:book_store/common/utils/snackbar_helper.dart';
 import 'package:book_store/core/exceptions/storage_exceptions.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
+import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/core/models/audio_queue.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/core/utils/asset_url.dart';
@@ -101,6 +102,13 @@ class BookDetailsController extends GetxController {
       return;
     }
     initialBook = args.book;
+    if (Get.isRegistered<NotificationService>()) {
+      unawaited(
+        Get.find<NotificationService>().cancelGroupedNotificationsForBook(
+          initialBook.id,
+        ),
+      );
+    }
     book.value = args.book;
     await loadData();
     _bindReactiveListeners();

@@ -5,6 +5,7 @@ import 'package:book_store/data/remote/sync_manager.dart';
 import 'package:book_store/core/models/audio_queue.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
 import 'package:book_store/core/services/reading_progress_service.dart';
+import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/data/local/models/book_local_models.dart';
 import 'package:book_store/data/repositories/book_repository.dart';
 import 'package:book_store/features/chapter_reader/controllers/image_reader_controller.dart';
@@ -51,6 +52,13 @@ class ChapterReaderController extends GetxController {
       throw Exception('ChapterReaderArgs is required');
     }
     book = args.book;
+    if (Get.isRegistered<NotificationService>()) {
+      unawaited(
+        Get.find<NotificationService>().cancelGroupedNotificationsForBook(
+          book.id,
+        ),
+      );
+    }
     chapter = args.chapter;
     initialPageIndex = args.initialPageIndex;
     initialPositionMs = args.initialPositionMs;

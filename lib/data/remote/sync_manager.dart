@@ -41,8 +41,12 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
 
   static const _defaultSyncInterval = Duration(minutes: 15);
   static const _resumeDebounce = Duration(seconds: 3);
+  static const _startupUpdateNotificationSuppression = Duration(seconds: 30);
   static const _maxRetries = 3;
   static const _networkRetryPollInterval = Duration(seconds: 5);
+
+  /// Monotonic launch age used to avoid update alerts during startup refreshes.
+  final Stopwatch _sinceLaunch = Stopwatch()..start();
 
   Timer? _periodicSyncTimer;
   Timer? _resumeSyncTimer;
@@ -553,6 +557,8 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   late final CatalogSyncService _catalogSync = CatalogSyncService(
     _bookRemoteSource,
     (books) => _catalogStore.savePage(books),
+    onRefreshStarted: _catalogStore.beginNotificationBatch,
+    onRefreshCompleted: _catalogStore.finishNotificationBatch,
   );
 
   /// Refreshes catalog metadata without downloading content or media.
@@ -662,6 +668,10 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
   /// along with any updated book metadata and cover image.
   Future<void> updateBook(String bookId) async {
     await _ensureDb();
+    if (Get.isRegistered<NotificationService>()) {
+      await Get.find<NotificationService>()
+          .cancelGroupedNotificationsForBook(bookId);
+    }
     if (pausedBookIds.contains(bookId) || _stoppingBooks.containsKey(bookId)) {
       throw StateError('Resume the paused download first');
     }
@@ -1180,14 +1190,37 @@ class SyncManager extends GetxService with WidgetsBindingObserver {
 
   CatalogMetadataStore? _metadataStore;
   CatalogMetadataStore get _catalogStore =>
-      _metadataStore ??= CatalogMetadataStore(_dao!, (title, update) async {
-        final notifications = Get.find<NotificationService>();
-        if (update) {
-          await notifications.showUpdateNotification(title);
-        } else {
-          await notifications.showNewBookNotification(title);
-        }
-      });
+      _metadataStore ??= CatalogMetadataStore(
+        _dao!,
+        (title, update) async {
+          final notifications = Get.find<NotificationService>();
+          if (update) {
+            await notifications.showUpdateNotification(title);
+          } else {
+            await notifications.showNewBookNotification(title);
+          }
+        },
+        notifyWithBookId: (bookId, title, update) async {
+          final notifications = Get.find<NotificationService>();
+          if (update) {
+            await notifications.showUpdateNotification(
+              title,
+              bookId: bookId,
+            );
+          } else {
+            await notifications.showNewBookNotification(
+              title,
+              bookId: bookId,
+            );
+          }
+        },
+        notifyUpdateGroup: (books) => Get.find<NotificationService>()
+            .showUpdateGroupNotification(books),
+        canNotifyUpdates: () =>
+            _sinceLaunch.elapsed >= _startupUpdateNotificationSuppression &&
+            Get.isRegistered<NotificationService>() &&
+            Get.find<NotificationService>().updateNotificationsEnabled,
+      );
 
   Future<void> _syncBookMetadata(
     RemoteBook book, {

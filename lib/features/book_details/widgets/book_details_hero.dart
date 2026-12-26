@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:book_store/common/widgets/cover_image.dart';
+import 'package:book_store/common/widgets/unfinished_book_badge.dart';
 import 'package:book_store/common/widgets/book_card_metadata.dart';
 import 'package:get/get.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
@@ -79,11 +80,22 @@ class _BookDetailsHeroState extends State<BookDetailsHero> {
                         ),
                       ],
                     ),
-                    child: CoverImage(
-                      coverUrl: book.coverUrl,
-                      width: 116,
-                      height: 164,
-                      borderRadius: 14,
+                    child: Stack(
+                      children: [
+                        CoverImage(
+                          coverUrl: book.coverUrl,
+                          width: 116,
+                          height: 164,
+                          borderRadius: 14,
+                        ),
+                        if (!book.isComplete)
+                          const Positioned(
+                            left: 4,
+                            right: 4,
+                            bottom: 6,
+                            child: UnfinishedBookBadge(),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -104,10 +116,12 @@ class _BookDetailsHeroState extends State<BookDetailsHero> {
                     label: UiCopy.text(context, format),
                     icon: formatIcon,
                   ),
-                  Obx(() => StatusPill(
-                    label: BookCardMetadata.category(context, book),
-                    icon: Icons.category_outlined,
-                  )),
+                  Obx(
+                    () => StatusPill(
+                      label: BookCardMetadata.category(context, book),
+                      icon: Icons.category_outlined,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 10),

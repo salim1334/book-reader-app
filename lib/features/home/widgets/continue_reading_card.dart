@@ -1,5 +1,6 @@
 import 'package:book_store/common/widgets/book_card_metadata.dart';
 import 'package:book_store/common/widgets/cover_image.dart';
+import 'package:book_store/common/widgets/unfinished_book_badge.dart';
 import 'package:book_store/core/widgets/design/status_pill.dart';
 import 'package:book_store/features/home/domain/entities/continue_reading.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +27,13 @@ class ReadingHistoryCover extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             CoverImage(coverUrl: reading.book.coverUrl, borderRadius: 10),
+            if (!reading.book.isComplete)
+              const Positioned(
+                left: 2,
+                right: 2,
+                bottom: 3,
+                child: UnfinishedBookBadge(),
+              ),
             if (progress != null)
               Center(
                 child: Container(
@@ -128,12 +136,14 @@ class ContinueReadingCard extends StatelessWidget {
                             reading.book.chapterCount,
                           ),
                         ),
-                        Obx(() => StatusPill(
-                          label: BookCardMetadata.category(
-                            context,
-                            reading.book,
+                        Obx(
+                          () => StatusPill(
+                            label: BookCardMetadata.category(
+                              context,
+                              reading.book,
+                            ),
                           ),
-                        )),
+                        ),
                       ],
                     ),
                   ],

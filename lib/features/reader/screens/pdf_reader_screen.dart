@@ -11,6 +11,7 @@ import 'package:book_store/features/notes/presentation/notes_scope.dart';
 import 'package:book_store/core/localization/ui_copy.dart';
 import 'package:book_store/core/widgets/design/feature_empty_state.dart';
 import 'package:book_store/core/utils/reader_audio_tracks.dart';
+import 'package:book_store/core/services/notification_service.dart';
 import 'package:book_store/core/widgets/reader_audio_parts.dart';
 import 'package:book_store/core/widgets/app_shell.dart';
 import 'package:book_store/data/remote/download_manager.dart';
@@ -77,6 +78,13 @@ class _PdfReaderScreenState extends State<PdfReaderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (Get.isRegistered<NotificationService>()) {
+      unawaited(
+        Get.find<NotificationService>().cancelGroupedNotificationsForBook(
+          widget.bookId,
+        ),
+      );
+    }
     unawaited(_open());
     unawaited(_loadAudio());
   }

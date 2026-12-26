@@ -711,4 +711,13 @@ class CopyLocalizationsEn extends CopyLocalizations {
 
   @override
   String get copyUncategorized => 'Uncategorized';
+
+  @override
+  String get copyBookUnfinishedBadge => 'Not finished';
+
+  @override
+  String get copyBookFinishedStatus => 'Finished';
+
+  @override
+  String get copyBookUnfinishedStatus => 'Unfinished';
 }
